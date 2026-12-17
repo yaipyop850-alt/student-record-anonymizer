@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src blob: data:; connect-src blob: data:; font-src data:; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>학생부 PDF 익명화</title>
+<style>
+:root{
+  --bg:#f4f5f2; --panel:#ffffff; --ink:#1d2321; --muted:#6b7370; --line:#dfe2dc; --soft:#eef0eb;
+  --accent:#1f5f4a; --accent-ink:#ffffff; --accent-soft:#e3efe9;
+  --good:#2b8a3e; --good-soft:#e6f4ea; --bad:#c92a2a; --bad-soft:#fdecec; --warn:#a65e00; --warn-soft:#fff4e0;
+  --radius:10px;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic","맑은 고딕",system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.5}
+button,input,select,textarea{font:inherit;color:inherit}
+.app{display:grid;grid-template-columns:320px 1fr;grid-template-rows:auto 1fr;height:100vh}
+header{grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:12px 20px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:17px;margin:0;letter-spacing:-.2px}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 10px;border-radius:99px;background:var(--accent-soft);color:var(--accent);font-weight:600}
+.badge::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--accent)}
+header .spacer{flex:1}
+aside{background:var(--panel);border-right:1px solid var(--line);overflow:auto;padding:16px 16px 40px;display:flex;flex-direction:column;gap:18px}
+aside h3{font-size:12px;letter-spacing:.4px;color:var(--muted);margin:0 0 8px;font-weight:700}
+.sec{display:flex;flex-direction:column;gap:8px}
+#drop{border:1.5px dashed #b9c2bc;border-radius:var(--radius);padding:16px;text-align:center;cursor:pointer;background:var(--soft);transition:.15s}
+#drop:hover,#drop.over{border-color:var(--accent);background:var(--accent-soft)}
+#drop strong{display:block}
+.file{all:unset;display:flex;flex-direction:column;gap:3px;padding:8px 10px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+.file:hover{background:var(--soft)}
+.file.active{background:var(--accent-soft);border-color:#bcd7cb}
+.fname{font-weight:600;font-size:13px;word-break:break-all}
+.frow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.chip{display:inline-block;font-size:11px;padding:1px 8px;border-radius:99px;background:var(--soft);color:var(--muted);font-weight:600;white-space:nowrap}
+.chip.good{background:var(--good-soft);color:var(--good)}
+.chip.bad{background:var(--bad-soft);color:var(--bad)}
+.chip.warn{background:var(--warn-soft);color:var(--warn)}
+.chip.todo{background:#eef2ff;color:#3b5bdb}
+.muted{color:var(--muted)} .small{font-size:12px} .bad-text{color:var(--bad)}
+textarea,input[type=text],input[type=number],input:not([type]),select{width:100%;border:1px solid var(--line);border-radius:7px;padding:6px 8px;background:#fff}
+textarea{min-height:64px;resize:vertical}
+textarea:focus,input:focus,select:focus{outline:2px solid #9cc7b6;outline-offset:0;border-color:var(--accent)}
+.catrow{display:grid;grid-template-columns:18px 10px 1fr 82px;align-items:center;gap:6px;font-size:13px;padding:2px 0}
+.catrow select{padding:3px 4px;font-size:12px}
+.dot{width:10px;height:10px;border-radius:3px;display:inline-block}
+.opt{display:flex;gap:8px;align-items:flex-start;font-size:13px}
+.opt input{margin-top:3px}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 12px;cursor:pointer;font-weight:600}
+.btn:hover:not(:disabled){border-color:#aab3ad}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.ghost{background:transparent}
+.btn.small{padding:3px 8px;font-size:12px}
+.btn.block{width:100%}
+.link{all:unset;cursor:pointer;color:var(--accent);font-size:12px;font-weight:600;white-space:nowrap}
+.link:hover{text-decoration:underline}
+#exportBar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+#exportBar .btn{padding:6px 12px;font-size:13px}
+main{overflow:auto;padding:20px 24px 60px}
+.empty{max-width:520px;margin:12vh auto;text-align:center}
+.empty-art{width:84px;height:104px;margin:0 auto 18px;border-radius:8px;border:2px solid var(--line);background:#fff;display:grid;place-items:center;font-weight:800;color:var(--muted);letter-spacing:1px;position:relative}
+.empty-art::after{content:"";position:absolute;left:14px;right:14px;bottom:22px;height:10px;border-radius:2px;background:repeating-linear-gradient(90deg,#1d2321 0 10px,transparent 10px 14px);opacity:.15}
+.empty h2{margin:0 0 6px;font-size:20px}
+.rhead{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:12px}
+.rtitle{font-size:18px;font-weight:700;word-break:break-all}
+.rhead-actions{display:flex;gap:10px;align-items:center}
+.reviewed{display:inline-flex;gap:8px;align-items:center;border:1.5px solid var(--line);background:#fff;padding:7px 14px;border-radius:8px;font-weight:700;cursor:pointer;white-space:nowrap}
+.reviewed.on{border-color:var(--good);background:var(--good-soft);color:var(--good)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;margin-bottom:12px}
+.card.warn{background:var(--warn-soft);border-color:#f2d199;color:#6b3d00}
+.card.split{background:#f3f7ff;border-color:#c9d8f5}
+.card.bad{background:var(--bad-soft);border-color:#f3b7b7}
+.info-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px 12px}
+.fld{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--muted)}
+.fld input,.fld select{color:var(--ink);font-size:14px}
+.sub-grades{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.pill{font-size:12px;padding:2px 8px;border-radius:6px;background:var(--soft);font-variant-numeric:tabular-nums}
+.fn-row{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.fname-preview{background:#f6f7f4;border:1px solid var(--line);border-radius:6px;padding:3px 8px;font-size:13px}
+.review{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+.pages{display:flex;flex-direction:column;gap:14px}
+.page{position:relative;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.06),0 4px 14px rgba(0,0,0,.05);border-radius:4px;overflow:hidden;user-select:none}
+.page img{display:block;width:100%;height:auto}
+.layer{position:absolute;inset:0;cursor:crosshair}
+.pno{position:absolute;right:8px;bottom:6px;font-size:11px;color:var(--muted);background:rgba(255,255,255,.85);padding:0 6px;border-radius:4px;pointer-events:none}
+.box{position:absolute;border:1.5px solid var(--c);background:color-mix(in srgb,var(--c) 22%,transparent);border-radius:2px;cursor:pointer}
+.box:hover{background:color-mix(in srgb,var(--c) 38%,transparent)}
+.box[data-cat=image]{border-width:3px}
+.box.off{border-style:dashed;background:transparent;opacity:.55}
+.box[data-mode]:not([data-mode=""])::after{content:attr(data-mode);position:absolute;left:0;top:-15px;font-size:10px;line-height:14px;padding:0 4px;border-radius:3px;background:var(--c);color:#fff;white-space:nowrap;pointer-events:none;opacity:0}
+.box:hover::after{opacity:1}
+.dragbox{position:absolute;border:1.5px dashed var(--accent);background:rgba(31,95,74,.12)}
+.items{position:sticky;top:0;max-height:calc(100vh - 110px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:10px}
+.items-head{display:flex;flex-direction:column;margin-bottom:6px}
+.grp{border-top:1px solid var(--line);padding:6px 0}
+.grp summary{cursor:pointer;display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px}
+.grp summary .chip{margin-left:auto}
+.grp.catoff{opacity:.6}
+.irow{display:flex;justify-content:space-between;gap:6px;align-items:flex-start;padding:3px 0 3px 4px;font-size:13px}
+.irow label{display:flex;gap:6px;align-items:flex-start;min-width:0}
+.irow input{margin-top:3px}
+.itext{word-break:break-all}
+dialog{border:none;border-radius:14px;padding:0;max-width:min(980px,94vw);width:100%;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+dialog::backdrop{background:rgba(20,25,23,.45)}
+.dlg-head{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line)}
+.dlg-head h2{margin:0;font-size:16px}
+.dlg-body{padding:14px 18px;max-height:72vh;overflow:auto}
+.rtable{width:100%;border-collapse:collapse;font-size:13px}
+.rtable th,.rtable td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+#previewBody{display:flex;flex-direction:column;gap:12px;background:var(--soft);padding:12px}
+#previewBody img{width:100%;box-shadow:0 1px 4px rgba(0,0,0,.1)}
+ol.steps{padding-left:20px;margin:0} ol.steps li{margin:6px 0}
+kbd{background:var(--soft);border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px}
+#busy{position:fixed;inset:0;background:rgba(244,245,242,.75);display:grid;place-items:center;z-index:50}
+#busy[hidden]{display:none}
+.spin{width:34px;height:34px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:s .8s linear infinite;margin:0 auto 10px}
+@keyframes s{to{transform:rotate(360deg)}}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:#1d2321;color:#fff;padding:9px 16px;border-radius:8px;font-size:13px;opacity:0;transition:.2s;pointer-events:none;z-index:60}
+#toast.show{opacity:1;transform:translateX(-50%)}
+#boot{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);z-index:70;text-align:center}
+.good-text{color:var(--good)}
+.spacer{flex:1}
+.res-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
+.res-summary>div{background:var(--soft);border-radius:10px;padding:10px 12px;display:flex;align-items:baseline;gap:6px;font-size:13px}
+.res-summary .big{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
+.res-file{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
+.res-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.res-head code{font-size:13px;font-weight:600}
+.res-fname{display:flex;flex-direction:column}
+.override{display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
+.res-list{display:flex;flex-direction:column;gap:2px}
+.res{display:flex;align-items:center;gap:8px;border-radius:8px}
+.res:hover{background:var(--soft)}
+.res-main{all:unset;flex:1;display:flex;gap:10px;align-items:flex-start;padding:6px 6px;cursor:pointer;min-width:0}
+.res-no{font-size:18px;line-height:1.1;color:var(--bad);font-weight:700;min-width:22px;text-align:center}
+.res-body{display:flex;flex-direction:column;min-width:0}
+.res-meta{font-size:12px;color:var(--muted)} .res-meta b{color:var(--ink)}
+.res-ctx{font-size:13px;word-break:break-all}
+.res-ctx mark{background:#ffd8d8;color:#8a1111;border-radius:3px;padding:0 2px;font-weight:700}
+.res-act{display:flex;gap:10px;padding-right:6px;white-space:nowrap}
+.res.done .res-no{color:var(--good)} .res.done .res-ctx{opacity:.55;text-decoration:line-through}
+.res-panel{border-color:#f3b7b7;background:#fffafa}
+.resbox{position:absolute;border:2px solid var(--bad);background:rgba(201,42,42,.18);border-radius:3px;cursor:pointer;z-index:2}
+.resbox.done{border-color:var(--good);background:rgba(43,138,62,.12);cursor:default}
+.resbox.norect{border-style:dashed;background:transparent}
+.resnum{position:absolute;left:-2px;top:-17px;background:var(--bad);color:#fff;font-size:11px;line-height:15px;padding:0 4px;border-radius:4px;font-weight:700;white-space:nowrap}
+.resbox.done .resnum{background:var(--good)}
+.flash{animation:fl 1.6s ease-out 1}
+@keyframes fl{0%,30%,60%{box-shadow:0 0 0 6px rgba(201,42,42,.55)}15%,45%,100%{box-shadow:0 0 0 0 rgba(201,42,42,0)}}
+@media (max-width:760px){.res-summary{grid-template-columns:repeat(2,1fr)}}
+.guide{max-width:880px;margin:8px auto 40px;display:flex;flex-direction:column;gap:14px}
+.gdrop{border:2px dashed #b9c2bc;border-radius:14px;background:#fff;padding:26px 20px;text-align:center;cursor:pointer;transition:.15s}
+.gdrop:hover{border-color:var(--accent);background:var(--accent-soft)}
+.gdrop .empty-art{width:60px;height:74px;margin-bottom:10px;font-size:12px}
+.gdrop h2{margin:0 0 4px;font-size:19px}
+.gdrop p{margin:0;font-size:13px}
+.gcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 18px}
+.gcard h3{margin:0 0 10px;font-size:14px}
+.gsteps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,1fr);gap:12px 20px}
+.gstep{display:flex;gap:10px;align-items:flex-start}
+.gnum{flex:none;width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:800;font-size:13px}
+.gtitle{font-weight:700;font-size:14px;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
+.gwhere{font-size:11px;font-weight:600;color:var(--accent);background:var(--accent-soft);padding:0 6px;border-radius:99px}
+.gbody{font-size:13px;color:#3e4643;line-height:1.55}
+.gbtn{display:grid;grid-template-columns:190px 1fr;gap:12px;align-items:start;padding:7px 0;border-top:1px solid var(--line)}
+.gbtn:first-of-type{border-top:none}
+.gbtn-label{justify-self:start;border:1px solid var(--line);border-radius:7px;padding:3px 10px;font-size:12px;font-weight:700;background:#fff;white-space:nowrap}
+.gbtn-label.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.gsafe{margin:0;text-align:center;font-size:12px;color:var(--muted)}
+@media (max-width:900px){.gsteps{grid-template-columns:1fr}.gbtn{grid-template-columns:1fr;gap:4px}}
+@media (max-width:1100px){.review{grid-template-columns:1fr}.items{position:static;max-height:none}.info-grid{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:760px){.app{grid-template-columns:1fr;height:auto}aside{border-right:none}}
+</style>
+</head>
+<body>
+<div id="boot"><div><div class="spin"></div><div>PDF 엔진을 불러오는 중…</div><div class="small muted" id="bootErr"></div></div></div>
+<div class="app">
+  <header>
+    <h1>학생부 PDF 익명화</h1>
+    <span class="badge">오프라인 처리 · 외부 전송 없음</span>
+    <span class="spacer"></span>
+    <div id="exportBar"></div>
+    <button class="btn ghost small" id="clearAll" title="불러온 파일·검토 내용·결과를 화면에서 모두 비웁니다. 컴퓨터의 원본 PDF는 지워지지 않습니다.">모두 지우기</button>
+    <button class="btn ghost small" title="사용 순서와 버튼 설명을 다시 봅니다" onclick="document.getElementById('helpDlg').showModal()">사용 방법</button>
+  </header>
+  <aside>
+    <div class="sec">
+      <h3>1. 파일 추가</h3>
+      <div id="drop"><strong>PDF를 여기에 끌어다 놓기</strong><span class="small muted">또는 눌러서 선택 · 여러 개 가능</span></div>
+      <input type="file" id="fileInput" accept="application/pdf,.pdf" multiple hidden>
+    </div>
+    <div class="sec">
+      <h3>2. 학교 관련 단어 <span class="muted">(한 줄에 하나)</span></h3>
+      <textarea id="terms" placeholder="학교 약칭, 교내 행사·대회·동아리명, 지역 기관명 등&#10;예) 해마루공원"></textarea>
+      <h3>교사명 <span class="muted">(선택)</span></h3>
+      <textarea id="teachers" placeholder="세특·출력 정보에 나올 수 있는 교사 성명"></textarea>
+      <span class="small muted">입력칸을 벗어나면 모든 파일에서 다시 찾습니다.</span>
+    </div>
+    <div class="sec">
+      <h3>3. 지울 항목과 표시 방식</h3>
+      <div id="catTable"></div>
+    </div>
+    <div class="sec">
+      <h3>4. 출력 옵션</h3>
+      <label class="opt"><input type="checkbox" id="optSplit" checked><span>한 파일에 여러 학생이 있으면 학생별로 나누기</span></label>
+      <label class="opt"><input type="checkbox" id="optKH" checked><span>평균 등급에 한국사 포함</span></label>
+      <label class="opt"><input type="checkbox" id="optName"><span>대응표에 학생 이름 포함 <span class="muted small">(권장하지 않음)</span></span></label>
+      <label class="fld"><span>워터마크 문구 (뒤에 식별코드가 붙음)</span><input id="optWm" value="익명화 자료 · 교내 활용 한정"></label>
+    </div>
+    <div class="sec">
+      <h3>파일 목록 <span class="muted" id="fileCount"></span></h3>
+      <div id="fileList"></div>
+    </div>
+  </aside>
+  <main id="main"></main>
+</div>
+
+<dialog id="resultDlg">
+  <div class="dlg-head"><h2>익명화 결과와 재검사</h2><button class="btn ghost small" data-close>닫기</button></div>
+  <div class="dlg-body">
+    <p class="small muted">결과 PDF의 글자를 다시 뽑아, 지우기로 한 단어·이미지·문서 정보가 남았는지 검사했습니다. 번호가 붙은 항목을 누르면 그 페이지로 이동합니다. ‘이 위치 지우기’나 ‘단어 등록’으로 고친 뒤 다시 익명화를 실행하거나, 문제가 없으면 ‘문제없음 확인’을 눌러 저장할 수 있습니다. 저장은 위쪽 막대의 ①②③ 버튼으로 합니다.</p>
+    <div id="resultBody"></div>
+  </div>
+</dialog>
+<dialog id="previewDlg">
+  <div class="dlg-head"><h2 id="previewTitle">결과 미리보기</h2><button class="btn ghost small" data-close>닫기</button></div>
+  <div class="dlg-body" id="previewBody"></div>
+</dialog>
+<dialog id="lockDlg">
+  <div class="dlg-head"><h2>대응표에 암호를 걸어 주세요</h2><button class="btn ghost small" data-close>닫기</button></div>
+  <div class="dlg-body">
+    <p>대응표는 식별코드와 학생을 다시 연결하는 열쇠입니다. 지금 저장된 파일에는 아직 암호가 없습니다.</p>
+    <ol class="steps">
+      <li>받은 대응표 엑셀 파일을 엽니다.</li>
+      <li><kbd>파일</kbd> → <kbd>정보</kbd> → <kbd>통합 문서 보호</kbd> → <kbd>암호 설정</kbd>(암호를 사용하여 암호화)을 고릅니다. <span class="muted">‘시트 보호’는 쉽게 풀리므로 쓰지 마세요.</span></li>
+      <li>암호를 정해 저장한 뒤, 엑셀을 닫고 다시 열어 암호를 묻는지 확인합니다.</li>
+      <li>다운로드 폴더에 남은 원래 파일(암호 없는 것)이 있다면 삭제하고 휴지통도 비웁니다.</li>
+      <li>클라우드 자동 동기화 폴더나 공유 드라이브가 아닌 곳에 보관합니다. 암호를 잊으면 복구할 수 없습니다.</li>
+    </ol>
+  </div>
+</dialog>
+<dialog id="helpDlg">
+  <div class="dlg-head"><h2>사용 방법</h2><button class="btn ghost small" data-close>닫기</button></div>
+  <div class="dlg-body">
+    <ol class="steps">
+      <li>학교 약칭, 교내 행사·대회·동아리명 등 학교를 짐작하게 하는 단어를 먼저 등록합니다.</li>
+      <li>학생부 PDF를 넣습니다. 반 전체가 한 파일에 들어 있어도 표지·쪽번호·꼬리말의 번호와 성명을 보고 학생별로 자동으로 나눕니다. 성명, 주민등록번호, 주소, 반·번호, 학교명, 담임·출력자, 출력 정보, 사진 등을 자동으로 찾아 색으로 표시합니다.</li>
+      <li>파일마다 페이지를 훑어보며 확인합니다. 상자를 누르면 제외·포함이 바뀌고, 빈 곳을 드래그하면 지울 영역을 직접 추가합니다. 목록의 ‘단어 등록’은 그 단어를 모든 파일에서 찾아 지웁니다.</li>
+      <li>학년도·학년·반·번호, 평균 등급, 진로가 맞는지 확인하고 ‘검토 완료’를 누릅니다.</li>
+      <li>모든 파일을 검토하면 ‘익명화 실행 및 재검사’가 켜집니다. 재검사를 통과한 결과를 zip으로, 대응표와 분석용 목록을 엑셀로 저장합니다.</li>
+    </ol>
+    <h3 style="font-size:14px;margin:14px 0 6px">위쪽 버튼</h3>
+    <ul class="steps" style="padding-left:18px">
+      <li><b>익명화 실행 및 재검사</b>: 검토한 내용대로 개인정보를 지운 새 PDF를 만들고, 결과를 다시 읽어 남은 정보가 있는지 검사합니다. 원본 PDF는 바뀌지 않습니다.</li>
+      <li><b>① ② ③</b>: 실행 후 나타나는 저장 버튼입니다(PDF 묶음 · 대응표 · 분석용 목록).</li>
+      <li><b>모두 지우기</b>: 불러온 파일·검토 내용·결과를 화면에서 비웁니다. 원본 PDF는 지워지지 않지만, 저장하지 않은 결과는 사라집니다.</li>
+    </ul>
+    <p class="small muted">이 파일은 인터넷 연결 없이 작동하며, 보안 정책으로 외부 접속 자체가 막혀 있습니다. 불러온 학생부는 이 브라우저 탭의 메모리에만 있고, 탭을 닫으면 사라집니다. 자동 탐지는 완벽하지 않으므로 세특 본문 속 고유명사(대회·행사·기관·지명)는 반드시 눈으로 확인해 주세요.</p>
+    <p class="small muted">PDF 처리에는 MuPDF(AGPL-3.0, Artifex Software)를, 대체 글자에는 Noto Sans CJK KR(SIL OFL)의 일부를 사용합니다. 이 앱의 코드는 파일 안에 읽을 수 있는 형태로 들어 있습니다.</p>
+  </div>
+</dialog>
+<div id="busy" hidden><div><div class="spin"></div><div id="busyText"></div></div></div>
+<div id="toast"></div>
+<script>
+window.__KOFONT__ = "%%FONT%%";
+(function(){
+  var b64 = "%%WASM%%";
+  var bin = atob(b64), u = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  b64 = null; bin = null;
+  var wasm = new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  window.$libmupdf_wasm_Module = {
+    instantiateWasm: function(imports, done) {
+      wasm.then(function(buf){ return WebAssembly.instantiate(buf, imports); })
+          .then(function(r){ done(r.instance, r.module); })
+          .catch(function(e){ document.getElementById("bootErr").textContent = "엔진을 불러오지 못했습니다: " + e; });
+      return {};
+    },
+    print: function(){}, printErr: function(){}
+  };
+})();
+</script>
+<script type="module">
+%%APP%%
+</script>
+</body>
+</html>
