@@ -1,6 +1,6 @@
 {
   "name": "student-record-anonymizer",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "private": true,
   "type": "module",
   "description": "학생부 PDF 익명화 — 브라우저 안에서만 동작하는 단일 HTML 앱",
@@ -14,5 +14,6 @@
     "fflate": "0.8.2",
     "mupdf": "1.28.1",
     "playwright-core": "^1.49.1"
-  }
+  },
+  "released": "2026-12-17"
 }
