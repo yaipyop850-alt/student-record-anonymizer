@@ -34,5 +34,13 @@ node test/e2e.mjs              # 크롬으로 전체 흐름 시험 (npm test 다
 - **v2** (2026-11) 수상 수여기관 탐지, 재검사 결과 번호·쪽수 표시와 해당 위치로 이동
 - **v1** (2026-11) 첫 버전
 
+## 웹에서 쓰기 (GitHub Pages)
+저장소 루트의 `index.html`이 빌드된 앱입니다. 주소: https://yaipyop850-alt.github.io/student-record-anonymizer/
+소스를 고친 뒤에는 다시 만들어 교체합니다.
+```bash
+npm run build && cp dist/학생부_익명화.html index.html
+```
+앱은 인터넷 연결 없이 브라우저 안에서만 동작하며, PDF 파일은 어디에도 전송되지 않습니다.
+
 ## 라이선스
 PDF 엔진 MuPDF(AGPL-3.0, Artifex Software)를 포함하므로 AGPL-3.0-or-later를 따릅니다.
