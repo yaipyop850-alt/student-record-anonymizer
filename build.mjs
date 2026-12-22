@@ -5,10 +5,12 @@ const r = await build({ entryPoints: ["src/app.js"], bundle: true, format: "esm"
   external: ["node:fs", "module"], write: false, minify: false, charset: "utf8", legalComments: "inline" });
 const js = r.outputFiles[0].text.replace(/<\/script/gi, "<\\/script");
 const wasm = zlib.gzipSync(fs.readFileSync("node_modules/mupdf/dist/mupdf-wasm.wasm"), { level: 9 }).toString("base64");
+const b64 = (f) => fs.readFileSync("assets/" + f).toString("base64");
 const font = fs.readFileSync("assets/ko-subset.ttf").toString("base64");
 const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
 const html = fs.readFileSync("src/template.html", "utf8")
   .replace("%%VERSION%%", pkg.version).replace("%%RELEASED%%", pkg.released)
+  .replace("%%PRETENDARD_R%%", () => b64("Pretendard-Regular.subset.woff2")).replace("%%PRETENDARD_B%%", () => b64("Pretendard-Bold.subset.woff2"))
   .replace("%%FONT%%", () => font).replace("%%WASM%%", () => wasm).replace("%%APP%%", () => js);
 fs.mkdirSync("dist", { recursive: true });
 fs.writeFileSync("dist/학생부_익명화.html", html);

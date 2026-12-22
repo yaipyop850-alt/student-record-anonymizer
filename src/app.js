@@ -55,9 +55,13 @@ var state = {
   includeKH: true,
   nameInMap: false,
   autoSplit: true,
-  watermark: "익명화 자료 · 교내 활용 한정",
+  watermark: APP_CONF.watermark,
   usedCodes: /* @__PURE__ */ new Set(),
-  exported: null
+  step: 1,
+  saved: {},
+  // 3단계에서 저장한 것
+  openGroups: /* @__PURE__ */ new Set(),
+  openInfo: false
 };
 var fid = 0;
 async function addFiles(fileList) {
@@ -80,7 +84,7 @@ async function addFiles(fileList) {
             name: `${f.name} · ${j + 1}/${parts.length}번째 학생`,
             split: { orig: f.name, idx: j + 1, total: parts.length, from: p.from + 1, to: p.to + 1, warn: p.warn },
           }));
-          splitMsgs.push(`${f.name} → 학생 ${parts.length}명`);
+          splitMsgs.push(`${f.name}에서 학생 ${parts.length}명`);
         }
       } catch (e) { /* 나누기에 실패하면 한 파일로 처리 */ }
     }
@@ -98,7 +102,7 @@ async function addFiles(fileList) {
   }
   if (splitMsgs.length) toast(`여러 학생이 든 파일을 학생별로 나눴습니다: ${splitMsgs.join(", ")}. 나뉜 경계를 꼭 확인하세요.`);
   busy(false);
-  state.exported = null;
+  state.saved = {};
   if (!state.current && state.files.length) state.current = state.files[0].id;
   renderAll();
 }
@@ -138,7 +142,7 @@ function reanalyzeAll() {
   busy(true, "다시 탐지하는 중…");
   setTimeout(() => {
     for (const f of state.files) if (f.analysis) runAnalysis(f, true);
-    state.exported = null;
+    state.saved = {};
     busy(false);
     renderAll();
   }, 30);
@@ -159,241 +163,147 @@ function renderPages(rec) {
   return rec.render;
 }
 function renderAll() {
-  renderSidebar();
+  renderSteps();
+  renderPrepare();
+  renderFiles();
   renderMain();
-  renderExportBar();
+  renderResults();
 }
-function renderSidebar() {
-  const list = $("#fileList");
-  list.replaceChildren();
-  if (!state.files.length) list.append(h("p", { class: "muted small" }, "아직 추가한 파일이 없습니다."));
-  for (const f of state.files) {
-    const warn = f.error || f.analysis?.warnings.length;
-    const nres = (f.residual || []).filter((r) => !r.handled).length;
-    const status = f.error ? ["오류", "bad"] : f.result ? f.result.verify.ok || f.override ? ["처리 완료", "good"] : [`미처리 항목 ${f.residual?.length || 0}개`, "bad"] : f.reviewed ? ["검토 완료", "good"] : ["검토 필요", "todo"];
-    list.append(h(
-      "button",
-      { class: "file" + (state.current === f.id ? " active" : ""), onclick: () => {
-        state.current = f.id;
-        renderAll();
-      } },
-      h("span", { class: "fname" }, f.name),
-      h(
-        "span",
-        { class: "frow" },
-        h("span", { class: "chip " + status[1] }, status[0]),
-        warn ? h("span", { class: "chip warn" }, "주의") : null,
-        !f.result && nres ? h("span", { class: "chip bad" }, `남은 항목 ${nres}`) : null,
-        f.analysis ? h("span", { class: "muted small" }, `${f.analysis.pages.length}쪽 · ${f.code}`) : null
-      )
-    ));
-  }
-  $("#fileCount").textContent = state.files.length ? `${state.files.filter((f) => f.reviewed).length} / ${state.files.length} 검토` : "";
+const okFiles = () => state.files.filter((f) => !f.error);
+const allReviewed = () => okFiles().length > 0 && okFiles().every((f) => f.reviewed);
+const processed = () => okFiles().length > 0 && okFiles().every((f) => f.result);
+const fileTitle = (f) => f.split ? `학생 ${f.split.idx}` : f.name.replace(/\.pdf$/i, "");
+const ic = (n) => h("i", { class: "ic ic-" + n });
+/* 화면은 준비(1) → 검토(2) → 재검사와 저장(3) 세 단계 */
+function goStep(n) {
+  if (n > 1 && !state.files.length) return toast("먼저 학생부 PDF를 넣어 주세요.");
+  state.step = n;
+  renderAll();
+  window.scrollTo(0, 0);
+}
+function renderSteps() {
+  const done = [state.files.length > 0, allReviewed(), processed() && !blockedFiles().length];
+  $("#steps").replaceChildren(...["준비", "검토", "재검사와 저장"].map((t, i) => h("button", {
+    class: "step" + (done[i] ? " done" : ""),
+    "aria-current": state.step === i + 1 ? "step" : null,
+    onclick: () => goStep(i + 1)
+  }, done[i] && state.step !== i + 1 ? ic("ok") : h("b", {}, i + 1), t)));
+  for (let i = 1; i <= 3; i++) $("#s" + i).hidden = state.step !== i;
+  document.body.dataset.step = state.step;
+}
+/* ---------- 1단계: 준비 ---------- */
+function renderPrepare() {
+  const on = CATEGORIES.filter((c) => state.catOn[c.key]);
+  $("#catCount").textContent = `지울 항목 ${on.length}가지`;
+  $("#catNames").textContent = on.slice(0, 4).map((c) => c.label.replace(/\(.*\)/, "")).join(", ") + (on.length > 4 ? " 등을 지웁니다" : "");
+  const go = $("#toReview");
+  go.hidden = !state.files.length;
+  go.replaceChildren(state.files.some((f) => f.reviewed) ? "검토 이어서 하기" : "검토 시작하기", ic("next"));
+  const names = state.files.some((f) => f.split) ? `학생 ${state.files.length}명` : `파일 ${state.files.length}개`;
+  const drop = $("#drop");
+  drop.classList.toggle("has", state.files.length > 0);
+  $("#dropText").replaceChildren(...state.files.length ? [h("b", {}, `${names}${state.files.some((f) => f.split) ? "을" : "를"} 넣었습니다`), "더 넣으려면 여기에 놓거나 누르세요."] : [h("b", {}, "학생부 PDF를 여기에 놓으세요"), "눌러서 골라도 됩니다. 여러 개를 한꺼번에 넣을 수 있습니다."]);
   const cats = $("#catTable");
   cats.replaceChildren();
   for (const c of CATEGORIES) {
-    const sel = h(
+    const sel = c.modes.length < 2 ? h("span", { class: "muted small" }, MODE_LABEL[c.mode]) : h(
       "select",
-      { disabled: c.modes.length < 2, onchange: (e) => {
+      { "aria-label": `${c.label} 표시 방식`, onchange: (e) => {
         state.catModes[c.key] = e.target.value;
         invalidate();
-        renderMain();
       } },
       c.modes.map((m) => h("option", { value: m, selected: state.catModes[c.key] === m }, MODE_LABEL[m]))
     );
     cats.append(h(
-      "label",
+      "div",
       { class: "catrow" },
-      h("input", { type: "checkbox", checked: state.catOn[c.key], onchange: (e) => {
+      h("label", {}, h("input", { type: "checkbox", checked: state.catOn[c.key], onchange: (e) => {
         state.catOn[c.key] = e.target.checked;
         invalidate();
-        renderMain();
-      } }),
-      h("span", { class: "dot", style: `background:${CAT_COLOR[c.key]}` }),
-      h("span", { class: "catname" }, c.label),
+        const n = CATEGORIES.filter((x) => state.catOn[x.key]);
+        $("#catCount").textContent = `지울 항목 ${n.length}가지`;
+      } }), h("span", { class: "dot", style: `background:${CAT_COLOR[c.key]}` }), c.label),
       sel
     ));
   }
 }
+/* ---------- 2단계: 검토 ---------- */
+function renderFiles() {
+  $("#fileCount").textContent = `${state.files.some((f) => f.split) ? "학생" : "파일"} ${state.files.length}${state.files.some((f) => f.split) ? "명" : "개"}`;
+  $("#fileDone").textContent = `${state.files.filter((f) => f.reviewed).length}${state.files.some((f) => f.split) ? "명" : "개"} 마침`;
+  const many = new Set(state.files.map((f) => f.split?.orig || f.name)).size > 1;
+  $("#fileList").replaceChildren(...state.files.map((f) => {
+    const cur = state.current === f.id;
+    const nres = (f.residual || []).filter((r) => !r.handled).length;
+    const warn = f.analysis?.warnings.length;
+    const note = f.error ? "읽지 못함" : nres ? `남은 항목 ${nres}개` : warn ? "확인할 점 있음" : f.reviewed ? "검토 마침" : cur ? "지금 보는 중" : "";
+    return h(
+      "button",
+      { class: "file", "aria-current": cur ? "true" : null, onclick: () => {
+        state.current = f.id;
+        renderAll();
+        scrollReview();
+      } },
+      h("span", { class: "fname" }, h("b", {}, fileTitle(f)),
+        h("span", { class: f.error || nres || warn ? "bad-text" : "" }, [f.analysis ? `${f.analysis.pages.length}쪽` : "", note].filter(Boolean).join(", ")),
+        f.split && many ? h("span", {}, f.split.orig) : null),
+      f.reviewed ? ic("ok") : null
+    );
+  }));
+}
+function scrollReview() { $("#pagesCol").scrollTop = 0; }
 function invalidate() {
   for (const f of state.files) f.result = null;
-  state.exported = null;
-  renderExportBar();
+  state.saved = {};
+  renderSteps();
+  renderResults();
 }
 function currentRec() {
   return state.files.find((f) => f.id === state.current);
 }
 function renderMain() {
-  const main = $("#main");
+  const pagesCol = $("#pagesCol"), itemsCol = $("#itemsCol"), foot = $("#reviewFoot");
+  const keep = [pagesCol.scrollTop, itemsCol.scrollTop];
   const rec = currentRec();
-  main.replaceChildren();
-  if (!rec) {
-    const step = (n, title, where, body) => h("li", { class: "gstep" },
-      h("span", { class: "gnum" }, n),
-      h("div", {}, h("div", { class: "gtitle" }, title, where ? h("span", { class: "gwhere" }, where) : null), h("div", { class: "gbody" }, body)));
-    const btn = (label, cls, body) => h("div", { class: "gbtn" }, h("span", { class: "gbtn-label " + cls }, label), h("span", { class: "gbody" }, body));
-    main.append(h("div", { class: "guide" },
-      h("div", { class: "gdrop", onclick: () => $("#fileInput").click() },
-        h("div", { class: "empty-art" }, "PDF"),
-        h("h2", {}, "학생부 PDF를 이곳에 끌어다 놓으세요"),
-        h("p", { class: "muted" }, "또는 눌러서 파일 선택 · 여러 개를 한꺼번에 넣을 수 있습니다 · 나이스에서 출력한 PDF(글자 선택이 되는 파일)")),
-      h("section", { class: "gcard" },
-        h("h3", {}, "사용 순서"),
-        h("ol", { class: "gsteps" },
-          step("1", "학교 관련 단어 등록", "왼쪽 2번 칸",
-            "학교 약칭, 교내 행사·대회·동아리명처럼 학교를 짐작하게 하는 단어를 한 줄에 하나씩 적습니다. 선택 사항이지만 세특 본문 속 정보를 지우는 데 가장 큰 영향을 줍니다."),
-          step("2", "PDF 넣기", "이 화면 또는 왼쪽 1번",
-            "성명·주민번호·주소·반번호·학교명·교사명·출력 정보·사진을 자동으로 찾아 색 상자로 표시합니다. 한 파일에 여러 학생이 들어 있으면 학생별로 자동으로 나눕니다."),
-          step("3", "파일마다 검토", "가운데 화면",
-            "색 상자가 지워질 곳입니다. 상자를 누르면 빼거나 다시 넣고, 빈 곳을 드래그하면 지울 영역을 추가합니다. 학년·평균 등급·진로를 확인한 뒤 오른쪽 위 ‘검토 완료’를 누릅니다."),
-          step("4", "익명화 실행 및 재검사 → 저장", "위쪽 막대",
-            "모든 파일을 검토하면 실행 버튼이 켜집니다. 결과를 확인한 뒤 ① PDF 묶음, ② 대응표, ③ 분석용 목록을 저장합니다. 대응표에는 엑셀에서 꼭 암호를 거세요."))),
-      h("section", { class: "gcard" },
-        h("h3", {}, "위쪽 버튼은 이런 뜻입니다"),
-        btn("익명화 실행 및 재검사", "primary",
-          "검토한 내용대로 글자·사진을 실제로 지운 새 PDF를 만들고, 그 결과를 다시 읽어 남은 개인정보가 있는지 검사합니다. 남은 항목은 번호와 쪽수로 알려 줍니다. 모든 파일을 ‘검토 완료’로 표시해야 켜지며, 원본 PDF는 바뀌지 않습니다."),
-        btn("① ② ③ 저장 버튼", "", "실행이 끝나면 나타납니다. 저장하기 전까지는 결과가 컴퓨터에 남지 않습니다."),
-        btn("모두 지우기", "", "불러온 파일, 검토 내용, 결과를 화면에서 모두 비우고 처음으로 돌아갑니다. 컴퓨터에 있는 원본 PDF는 지워지지 않지만, 저장하지 않은 결과는 사라집니다."),
-        btn("사용 방법", "", "이 안내를 언제든 다시 볼 수 있습니다.")),
-      h("p", { class: "gsafe" }, "🔒 파일은 이 컴퓨터의 브라우저 안에서만 처리되며, 어디로도 전송되거나 저장되지 않습니다. 탭을 닫으면 모두 사라집니다.")));
-    return;
-  }
+  pagesCol.replaceChildren();
+  itemsCol.replaceChildren();
+  foot.replaceChildren();
+  if (!rec) return;
+  const headRow = h("div", { class: "rhead" },
+    h("h2", {}, fileTitle(rec)),
+    h("button", { class: "pillb", onclick: () => removeFile(rec) }, "목록에서 빼기"));
+  pagesCol.append(headRow);
   if (rec.error) {
-    main.append(h("div", { class: "card bad" }, rec.error));
+    pagesCol.append(h("div", { class: "card bad" }, rec.error));
     return;
   }
   const a = rec.analysis, m = rec.meta;
-  const head = h(
-    "div",
-    { class: "rhead" },
-    h(
-      "div",
-      {},
-      h("div", { class: "muted small" }, "원본 파일"),
-      h("div", { class: "rtitle" }, rec.name)
-    ),
-    h(
-      "div",
-      { class: "rhead-actions" },
-      h("button", { class: "btn ghost", onclick: () => removeFile(rec) }, "목록에서 빼기"),
-      h(
-        "label",
-        { class: "reviewed" + (rec.reviewed ? " on" : "") },
-        h("input", { type: "checkbox", checked: rec.reviewed, onchange: (e) => {
-          rec.reviewed = e.target.checked;
-          renderAll();
-          if (rec.reviewed) gotoNext();
-        } }),
-        rec.reviewed ? "검토 완료" : "검토 완료로 표시"
-      )
-    )
-  );
-  main.append(head);
   if (rec.split) {
     const sp = rec.split;
-    main.append(h("div", { class: "card split" },
-      h("strong", {}, `여러 학생이 든 파일에서 나눈 ${sp.idx}/${sp.total}번째 학생`),
-      h("span", { class: "muted small" }, ` · 원본 「${sp.orig}」의 ${sp.from}–${sp.to}쪽`),
-      sp.warn.map((w) => h("div", { class: "small bad-text" }, "⚠ " + w)),
-      h("div", { class: "small muted" }, "첫 쪽이 이 학생의 표지(인적사항)이고, 마지막 쪽 다음에 다른 학생이 이어지지 않는지 확인하세요.")));
+    pagesCol.append(h("div", { class: "card" },
+      h("strong", {}, `${sp.orig}의 ${sp.from}~${sp.to}쪽`),
+      h("span", { class: "muted" }, ` (${sp.total}명 중 ${sp.idx}번째)`),
+      sp.warn.map((w) => h("div", { class: "bad-text" }, ic("warn"), " " + w)),
+      h("div", { class: "muted small" }, "첫 쪽이 이 학생의 표지이고, 마지막 쪽 뒤에 다른 학생이 이어지지 않는지 확인하세요.")));
   }
-  for (const w of a.warnings) main.append(h("div", { class: "card warn" }, "⚠ " + w));
-  const fld = (label, key, attrs = {}) => h(
-    "label",
-    { class: "fld" },
-    h("span", {}, label),
-    h("input", { value: m[key] ?? "", ...attrs, oninput: (e) => {
-      m[key] = e.target.value;
-      m.edited[key] = true;
-      invalidate();
-      updateFilename();
-    } })
-  );
-  const fnEl = h("code", { class: "fname-preview" });
-  const updateFilename = () => {
-    fnEl.textContent = outName(rec);
-  };
-  updateFilename();
-  const sub = m.sub;
-  main.append(h(
-    "div",
-    { class: "card info" },
-    h(
-      "div",
-      { class: "info-grid" },
-      fld("학년도", "schoolYear", { type: "number" }),
-      fld("학년", "grade", { type: "number", min: 1, max: 3 }),
-      fld("반", "cls", { type: "number" }),
-      fld("번호", "num", { type: "number" }),
-      h(
-        "label",
-        { class: "fld" },
-        h("span", {}, "등급 척도"),
-        h(
-          "select",
-          { onchange: (e) => {
-            m.scale = +e.target.value || "";
-            m.edited.scale = true;
-            invalidate();
-            updateFilename();
-          } },
-          h("option", { value: "", selected: !m.scale }, "미상"),
-          h("option", { value: 5, selected: +m.scale === 5 }, "5등급제"),
-          h("option", { value: 9, selected: +m.scale === 9 }, "9등급제")
-        )
-      ),
-      fld("평균 등급", "avg", { type: "number", step: "0.01" }),
-      fld("진로(희망분야)", "career"),
-      fld("계열(직접 입력)", "field", { placeholder: "예: 사회계열" })
-    ),
-    h(
-      "div",
-      { class: "sub-grades" },
-      h("span", { class: "muted small" }, `반영 ${sub.credits || 0}학점 ·`),
-      ["국", "영", "수", "사", "과"].map((k) => h("span", { class: "pill" }, `${k} ${sub[k] ?? "-"}`)),
-      a.info.careers.length > 1 ? h("span", { class: "muted small" }, `학년별 진로: ${a.info.careers.map((c) => c || "(빈칸)").join(" → ")}`) : null
-    ),
-    h(
-      "div",
-      { class: "fn-row" },
-      h("span", { class: "muted small" }, "저장될 파일명"),
-      fnEl,
-      h("button", { class: "btn ghost small", onclick: () => {
-        state.usedCodes.delete(rec.code);
-        rec.code = randomCode(5, state.usedCodes);
-        invalidate();
-        renderAll();
-      } }, "코드 다시 만들기")
-    )
-  ));
+  for (const w of a.warnings) pagesCol.append(h("div", { class: "card warn" }, ic("warn"), h("span", {}, w)));
   if (rec.residual?.length) {
     const left = rec.residual.filter((r2) => !r2.handled).length;
-    main.append(h(
+    pagesCol.append(h(
       "div",
-      { class: "card res-panel" },
-      h(
-        "div",
-        { class: "res-head" },
-        h("strong", {}, `재검사에서 익명화되지 않은 항목 ${rec.residual.length}개`),
-        h("span", { class: "muted small" }, left ? `남은 ${left}개 · 번호를 누르면 해당 위치로 이동합니다` : "모두 조치했습니다. ‘다시 익명화 실행’을 누르세요."),
-        h("span", { class: "spacer" }),
-        h("button", { class: "link", onclick: () => showResults() }, "전체 결과 보기")
-      ),
-      h("div", { class: "res-list" }, rec.residual.map((r2) => residualRow(rec, r2, { inDialog: false })))
+      { class: "card bad" },
+      h("strong", {}, `재검사에서 남은 항목 ${rec.residual.length}개`),
+      h("div", { class: "muted small" }, left ? `아직 ${left}개가 남았습니다. 번호를 누르면 그 자리로 갑니다.` : "모두 조치했습니다. 3단계에서 다시 실행하세요."),
+      h("div", { class: "res-list" }, rec.residual.map((r2) => residualRow(rec, r2)))
     ));
   }
-  const body = h("div", { class: "review" });
-  const pagesCol = h("div", { class: "pages" });
-  const itemsCol = h("div", { class: "items" });
-  body.append(pagesCol, itemsCol);
-  main.append(body);
   const r = renderPages(rec);
   r.pages.forEach((p, pi) => {
     const pw = a.pages[pi].width;
     const wrap = h("div", { class: "page" });
-    const img = h("img", { src: p.url, alt: `${pi + 1}쪽`, draggable: false });
+    const img = h("img", { src: p.url, alt: `${pi + 1}쪽`, width: p.w, height: p.h, draggable: false });
     const layer = h("div", { class: "layer" });
-    wrap.append(img, layer, h("div", { class: "pno" }, `${pi + 1} / ${r.pages.length}`));
+    wrap.append(img, layer, h("div", { class: "pno" }, `${pi + 1} / ${r.pages.length}쪽`));
     pagesCol.append(wrap);
     const pct = (v) => v / pw * 100 + "%";
     const ph = a.pages[pi].height;
@@ -403,17 +313,16 @@ function renderMain() {
         class: "box" + (on ? "" : " off"),
         "data-cat": it.cat,
         title: `${CAT[it.cat].label}: ${it.text}${it.note ? " (" + it.note + ")" : ""}
-클릭하면 ${on ? "제외" : "포함"}`,
+누르면 ${on ? "지울 곳에서 뺍니다" : "다시 지울 곳에 넣습니다"}`,
         style: `left:${pct(it.rect[0] - 1)};top:${(it.rect[1] - 1) / ph * 100}%;width:${pct(it.rect[2] - it.rect[0] + 2)};height:${(it.rect[3] - it.rect[1] + 2) / ph * 100}%;--c:${CAT_COLOR[it.cat]}`,
         onclick: (e) => {
           e.stopPropagation();
           if (!state.catOn[it.cat]) {
             state.catOn[it.cat] = true;
             it.on = true;
-            renderSidebar();
           } else it.on = !it.on;
           invalidate();
-          renderMain();
+          renderAll();
         }
       });
       if (on && it.cat !== "image") {
@@ -427,22 +336,20 @@ function renderMain() {
       layer.append(h("div", {
         class: "resbox" + (res.handled ? " done" : "") + (res.rect ? "" : " norect"),
         "data-no": res.no,
-        title: `${circled(res.no)} ${res.why}: ${res.match}${res.rect ? "\n클릭하면 이 위치를 지울 영역에 추가" : "\n줄바꿈에 걸쳐 있어 위치를 특정하지 못했습니다"}`,
+        title: `${circled(res.no)} ${res.why}: ${res.match}${res.rect ? "\n누르면 이 위치를 지울 곳에 넣습니다" : "\n줄바꿈에 걸쳐 있어 위치를 특정하지 못했습니다"}`,
         style: `left:${pct(rr[0] - 2)};top:${(rr[1] - 2) / ph * 100}%;width:${pct(rr[2] - rr[0] + 4)};height:${(rr[3] - rr[1] + 4) / ph * 100}%`,
         onclick: (e) => {
           e.stopPropagation();
-          if (res.rect && !res.handled) fixResidual(rec, res, "region", false);
+          if (res.rect && !res.handled) fixResidual(rec, res, "region");
         }
       }, h("span", { class: "resnum" }, circled(res.no))));
     }
     enableDrag(layer, rec, pi, pw, ph);
   });
-  itemsCol.append(h(
-    "div",
-    { class: "items-head" },
-    h("strong", {}, "지울 항목"),
-    h("span", { class: "muted small" }, "페이지에서 드래그하면 영역을 직접 추가합니다")
-  ));
+  // 오른쪽: 지울 곳 목록과 저장될 정보
+  const live = a.items.filter((i2) => i2.on && state.catOn[i2.cat]).length;
+  itemsCol.append(h("div", { class: "rhead" }, h("h2", {}, `지울 곳 ${live}`),
+    h("button", { class: "pillb", onclick: () => { $("#termInput").value = ""; $("#termDlg").showModal(); } }, ic("plus"), "단어 추가")));
   const groups = {};
   for (const it of a.items) (groups[it.cat] ||= []).push(it);
   for (const c of CATEGORIES) {
@@ -454,17 +361,19 @@ function renderMain() {
       const k = it.text + (it.manual ? "#" + it.id : "");
       (uniq.get(k) || uniq.set(k, []).get(k)).push(it);
     }
+    const nOn = list.filter((i2) => i2.on).length;
     const sec = h(
       "details",
-      { class: "grp" + (catOff ? " catoff" : ""), open: !catOff && c.key !== "printinfo" && c.key !== "classno" },
+      { class: "grp" + (catOff ? " catoff" : ""), open: state.openGroups.has(c.key), ontoggle: (e) => e.target.open ? state.openGroups.add(c.key) : state.openGroups.delete(c.key) },
       h(
         "summary",
         {},
         h("span", { class: "dot", style: `background:${CAT_COLOR[c.key]}` }),
-        c.label,
-        h("span", { class: "muted small" }, ` ${list.filter((i2) => i2.on).length}/${list.length}`),
-        catOff ? h("span", { class: "chip" }, "꺼짐") : h("span", { class: "chip" }, MODE_LABEL[state.catModes[c.key]])
-      )
+        h("span", { class: "gname" }, c.label),
+        h("span", { class: "muted small" }, catOff ? "끔" : nOn === list.length ? `${list.length}곳` : `${nOn} / ${list.length}곳`),
+        ic("down")
+      ),
+      catOff ? h("p", { class: "muted small" }, "이 항목은 지우지 않도록 꺼져 있습니다. 1단계의 ‘지울 항목’에서 켤 수 있습니다.") : null
     );
     for (const [text, its] of uniq) {
       const allOn = its.every((i2) => i2.on);
@@ -483,9 +392,7 @@ function renderMain() {
             "span",
             { class: "itext" },
             text,
-            its.length > 1 ? h("span", { class: "muted small" }, ` \xD7${its.length}`) : null,
-            its[0].note ? h("span", { class: "muted small" }, ` · ${its[0].note}`) : null,
-            h("span", { class: "muted small" }, ` · ${[...new Set(its.map((i2) => i2.page + 1))].join(",")}쪽`)
+            h("span", { class: "muted small" }, [its.length > 1 ? `${its.length}곳` : "", its[0].note, `${[...new Set(its.map((i2) => i2.page + 1))].join(", ")}쪽`].filter(Boolean).join(", "))
           )
         ),
         !its[0].manual && c.key !== "image" && c.key !== "custom" && text.replace(/\s/g, "").length >= 2 && !/^[\d\s.:/년월일-]+$/.test(text) ? h("button", { class: "link", title: "모든 파일에서 이 단어를 찾아 지웁니다", onclick: () => {
@@ -501,6 +408,76 @@ function renderMain() {
     }
     itemsCol.append(sec);
   }
+  itemsCol.append(infoCard(rec));
+  // 아래에 늘 보이는 다음 단추
+  const next = state.files.find((f) => f !== rec && !f.reviewed && !f.error);
+  const finish = () => {
+    if (!rec.reviewed) rec.reviewed = true;
+    if (next) {
+      state.current = next.id;
+      renderAll();
+      scrollReview();
+      $("#itemsCol").scrollTop = 0;
+    } else processAll();
+  };
+  foot.append(h("button", { class: "big go", id: "nextBtn", onclick: finish }, ic("ok"),
+    next ? (rec.reviewed ? "다음 볼 " : "검토 마치고 다음 ") + (next.split ? "학생" : "파일") : rec.reviewed ? "익명화하고 재검사" : "검토 마치고 익명화하기"));
+  if (rec.reviewed) foot.append(h("button", { class: "link", onclick: () => {
+    rec.reviewed = false;
+    renderAll();
+  } }, "검토 마침 표시 풀기"));
+  [pagesCol.scrollTop, itemsCol.scrollTop] = keep;
+}
+/* 파일 이름과 엑셀에 들어갈 정보 */
+function infoCard(rec) {
+  const a = rec.analysis, m = rec.meta, sub = m.sub;
+  const line1 = h("span"), line2 = h("span"), fnEl = h("code", { class: "fname-preview" });
+  const update = () => {
+    fnEl.textContent = outName(rec);
+    line1.textContent = [m.grade ? `${m.grade}학년` : "학년 비어 있음", m.cls ? `${m.cls}반` : "", m.num ? `${m.num}번` : ""].filter(Boolean).join(" ") + `, 평균 등급 ${m.avg === "" ? "비어 있음" : m.avg}`;
+    line2.textContent = m.career ? `진로 ${m.career}` : "진로 비어 있음";
+  };
+  const fld = (label, key, attrs = {}) => h(
+    "label",
+    { class: "fld" },
+    h("span", {}, label),
+    h("input", { value: m[key] ?? "", ...attrs, oninput: (e) => {
+      m[key] = e.target.value;
+      m.edited[key] = true;
+      invalidate();
+      update();
+    } })
+  );
+  update();
+  return h("details", { class: "grp infocard", open: state.openInfo, ontoggle: (e) => { state.openInfo = e.target.open; } },
+    h("summary", {}, h("span", { class: "gname" }, h("b", {}, "저장될 정보"), line1, line2), ic("down")),
+    h("div", { class: "info-grid" },
+      fld("학년도", "schoolYear", { type: "number" }),
+      fld("학년", "grade", { type: "number", min: 1, max: 3 }),
+      fld("반", "cls", { type: "number" }),
+      fld("번호", "num", { type: "number" }),
+      h("label", { class: "fld" }, h("span", {}, "등급 척도"),
+        h("select", { onchange: (e) => {
+          m.scale = +e.target.value || "";
+          m.edited.scale = true;
+          invalidate();
+          update();
+        } },
+        h("option", { value: "", selected: !m.scale }, "모름"),
+        h("option", { value: 5, selected: +m.scale === 5 }, "5등급제"),
+        h("option", { value: 9, selected: +m.scale === 9 }, "9등급제"))),
+      fld("평균 등급", "avg", { type: "number", step: "0.01" }),
+      fld("진로(희망분야)", "career"),
+      fld("계열(직접 입력)", "field", { placeholder: "예: 사회계열" })),
+    h("p", { class: "muted small" }, `등급 반영 ${sub.credits || 0}학점: ` + ["국", "영", "수", "사", "과"].map((k) => `${k} ${sub[k] ?? "없음"}`).join(", ")),
+    a.info.careers.length > 1 ? h("p", { class: "muted small" }, `학년별 진로: ${a.info.careers.map((c) => c || "(빈칸)").join(", ")}`) : null,
+    h("div", { class: "fld" }, h("span", {}, "저장될 파일 이름"), fnEl),
+    h("button", { class: "pillb", onclick: () => {
+      state.usedCodes.delete(rec.code);
+      rec.code = randomCode(5, state.usedCodes);
+      invalidate();
+      renderAll();
+    } }, "식별코드 다시 만들기"));
 }
 function enableDrag(layer, rec, pi, pw, ph) {
   let start = null, ghost = null;
@@ -547,45 +524,14 @@ function removeFile(rec) {
   rec.render?.pages.forEach((p) => URL.revokeObjectURL(p.url));
   rec.bytes = null;
   state.current = state.files[0]?.id || null;
-  state.exported = null;
+  if (!state.files.length) state.step = 1;
+  state.saved = {};
   renderAll();
-}
-function gotoNext() {
-  const next = state.files.find((f) => !f.reviewed && !f.error);
-  if (next) {
-    state.current = next.id;
-    renderAll();
-    $("#main").scrollTop = 0;
-  }
 }
 function outName(rec) {
   const m = rec.meta;
   const avg = m.avg === "" || m.avg == null ? null : +m.avg;
   return buildFileName({ grade: m.grade, scale: m.scale, avg: isFinite(avg) ? avg : null, career: m.career, code: rec.code });
-}
-function renderExportBar() {
-  const bar = $("#exportBar");
-  bar.replaceChildren();
-  const ok = state.files.filter((f) => !f.error);
-  const allReviewed = ok.length > 0 && ok.every((f) => f.reviewed);
-  const processed = ok.length > 0 && ok.every((f) => f.result);
-  const blocked = ok.filter((f) => f.result && !f.result.verify.ok && !f.override);
-  bar.append(h("button", {
-    class: "btn primary",
-    disabled: !allReviewed,
-    title: allReviewed ? "검토한 내용대로 개인정보를 지운 새 PDF를 만들고, 남은 정보가 없는지 다시 검사합니다 (원본 PDF는 바뀌지 않음)" : "모든 파일을 검토 완료로 표시해야 실행할 수 있습니다",
-    onclick: processAll
-  }, processed ? "다시 익명화 실행" : "익명화 실행 및 재검사"));
-  if (!allReviewed && ok.length) bar.prepend(h("span", { class: "muted small" }, `검토 남음 ${ok.filter((f) => !f.reviewed).length}개`));
-  if (processed) {
-    if (blocked.length) bar.prepend(h("button", { class: "link bad-text", onclick: () => showResults() }, `확인 필요 ${blocked.length}개 파일 · 항목 ${blocked.reduce((n, f) => n + (f.residual || []).length, 0)}개`));
-    else bar.prepend(h("button", { class: "link", onclick: () => showResults() }, "재검사 결과"));
-    bar.append(
-      h("button", { class: "btn", disabled: !!blocked.length, onclick: saveZip }, "① PDF 묶음(zip)"),
-      h("button", { class: "btn", onclick: saveMap }, "② 대응표 엑셀"),
-      h("button", { class: "btn", onclick: saveList }, "③ 분석용 목록 엑셀")
-    );
-  }
 }
 async function processAll() {
   busy(true, "익명화하는 중…");
@@ -608,8 +554,8 @@ async function processAll() {
     f.residual = f.result.verify.residual.map((r) => ({ ...r, handled: null }));
   }
   busy(false);
-  showResults();
-  renderAll();
+  state.saved = {};
+  goStep(3);
 }
 function circled(n) {
   if (n >= 1 && n <= 20) return String.fromCharCode(9312 + n - 1);
@@ -617,7 +563,7 @@ function circled(n) {
   if (n >= 36 && n <= 50) return String.fromCharCode(12977 + n - 36);
   return `(${n})`;
 }
-function residualRow(f, r, { inDialog }) {
+function residualRow(f, r) {
   const handled = r.handled;
   const jump = () => jumpTo(f, r);
   return h(
@@ -630,21 +576,21 @@ function residualRow(f, r, { inDialog }) {
       h(
         "span",
         { class: "res-body" },
-        h("span", { class: "res-meta" }, h("b", {}, `${r.page + 1}쪽`), ` · ${r.why}`),
+        h("span", { class: "res-meta" }, h("b", {}, `${r.page + 1}쪽`), `, ${r.why}`),
         h("span", { class: "res-ctx" }, r.before ? "…" + r.before : "", h("mark", {}, r.match), r.after ? r.after + "…" : "")
       )
     ),
     h(
       "span",
       { class: "res-act" },
-      handled ? h("span", { class: "chip good" }, handled) : [
-        r.rect ? h("button", { class: "link", onclick: () => fixResidual(f, r, "region", inDialog) }, "이 위치 지우기") : null,
-        r.kind === "text" ? h("button", { class: "link", title: "모든 파일에서 이 단어를 찾아 지웁니다", onclick: () => fixResidual(f, r, "term", inDialog) }, "단어 등록") : null
+      handled ? h("span", {}, handled) : [
+        r.rect ? h("button", { class: "link", onclick: () => fixResidual(f, r, "region") }, "이 위치 지우기") : null,
+        r.kind === "text" ? h("button", { class: "link", title: "모든 파일에서 이 단어를 찾아 지웁니다", onclick: () => fixResidual(f, r, "term") }, "단어 등록") : null
       ]
     )
   );
 }
-function fixResidual(f, r, how, inDialog) {
+function fixResidual(f, r, how) {
   if (how === "region") {
     const pad = 0.6;
     const it = { id: "m" + Date.now() + r.no, cat: "custom", page: r.page, rect: [r.rect[0] - pad, r.rect[1] - pad, r.rect[2] + pad, r.rect[3] + pad], size: Math.min(10, r.rect[3] - r.rect[1]), text: `재검사 ${circled(r.no)} ${r.match}`, on: true, manual: true };
@@ -654,64 +600,76 @@ function fixResidual(f, r, how, inDialog) {
     r.handled = "지울 영역에 추가됨";
     invalidate();
     renderAll();
-    toast("지울 영역에 추가했습니다. 다 고친 뒤 '다시 익명화 실행'을 누르세요.");
+    toast("지울 영역에 추가했습니다. 다 고친 뒤 3단계에서 ‘다시 익명화하기’를 누르세요.");
   } else {
     r.handled = "단어 등록됨";
     for (const g of state.files) for (const x3 of g.residual || []) if (x3.kind === "text" && x3.match.replace(/\s/g, "") === r.match.replace(/\s/g, "")) x3.handled = "단어 등록됨";
     addTerm(r.match.replace(/\s+/g, " ").trim());
   }
-  if (inDialog) showResults(true);
 }
-function showResults(keepOpen) {
-  const dlg = $("#resultDlg");
-  const body = $("#resultBody");
-  body.replaceChildren();
+/* ---------- 3단계: 재검사와 저장 ---------- */
+const blockedFiles = () => okFiles().filter((f) => f.result && !f.result.verify.ok && !f.override);
+function renderResults() {
+  const box = $("#s3body");
+  box.replaceChildren();
+  if (!state.files.length) return;
+  const ready = allReviewed(), done = processed(), blocked = blockedFiles();
   const runs = state.files.filter((f) => f.lastRun);
+  const left = okFiles().filter((f) => !f.reviewed).length;
+  const side = h("div", { class: "s3side" }), list = h("div", { class: "s3list" });
+  box.append(side, list);
+  if (!done) {
+    side.append(
+      h("button", { class: "runtile", disabled: !ready, onclick: processAll }, ic("shield"),
+        h("span", {}, h("b", {}, runs.length ? "다시 익명화하기" : "익명화하고 재검사"), h("small", {}, ready ? "원본 PDF는 바뀌지 않습니다" : `아직 검토할 ${state.files.some((f) => f.split) ? "학생" : "파일"}이 ${left}${state.files.some((f) => f.split) ? "명" : "개"} 있습니다`))),
+      ready ? null : h("button", { class: "row", onclick: () => {
+        state.current = okFiles().find((f) => !f.reviewed).id;
+        goStep(2);
+      } }, h("span", { class: "gname" }, "검토 이어서 하기"), ic("next")));
+  } else {
+    const save = (key, no, name, desc, fn, off) => h("button", { class: "savebtn" + (blocked.length || state.saved[key] ? "" : " go"), disabled: off, onclick: () => {
+      fn();
+      state.saved[key] = true;
+      renderResults();
+    } }, state.saved[key] ? ic("ok") : ic("download"), h("span", {}, h("b", {}, `${no} ${name}`), h("small", {}, off ? "남은 항목을 확인하면 켜집니다" : state.saved[key] ? "저장했습니다. 다시 누르면 한 번 더 저장합니다" : desc)));
+    side.append(
+      h("h2", {}, "저장하기"),
+      save("zip", "①", "익명화한 PDF 묶음", "zip 파일 하나로 저장합니다", saveZip, blocked.length > 0),
+      save("map", "②", "대응표 엑셀", "식별코드와 학생을 잇는 열쇠입니다. 암호를 거세요", saveMap),
+      save("list", "③", "분석용 목록 엑셀", "등급과 진로만 모은 표입니다", saveList));
+  }
   const totalRes = runs.reduce((n, f) => n + (f.residual || []).length, 0);
   const passed = runs.filter((f) => f.lastRun.verify.ok).length;
-  body.append(h(
-    "div",
-    { class: "res-summary" },
-    h("div", {}, h("span", { class: "big" }, runs.length), h("span", {}, "개 파일")),
-    h("div", { class: "good-text" }, h("span", { class: "big" }, passed), h("span", {}, "통과")),
-    h("div", { class: runs.length - passed ? "bad-text" : "" }, h("span", { class: "big" }, runs.length - passed), h("span", {}, "확인 필요")),
-    h("div", { class: totalRes ? "bad-text" : "" }, h("span", { class: "big" }, totalRes), h("span", {}, "익명화되지 않은 항목"))
-  ));
-  if (runs.some((f) => !f.result)) body.append(h("div", { class: "card warn small" }, "고친 내용이 있습니다. 모두 고친 뒤 위쪽 막대의 ‘다시 익명화 실행’을 눌러야 결과에 반영됩니다."));
+  if (!runs.length) {
+    list.append(h("h2", {}, "재검사란"), h("p", { class: "muted" }, "지운 새 PDF를 만든 뒤 글자를 다시 뽑아, 지우기로 한 단어와 이미지, 문서 정보가 남았는지 확인합니다. 남은 항목이 있으면 번호와 쪽수로 알려 드립니다."));
+    return;
+  }
+  list.append(h("div", { class: "rhead" }, h("h2", {}, runs.length === passed ? `${runs.length}개 모두 재검사를 통과했습니다` : `${runs.length}개 중 ${runs.length - passed}개를 확인해 주세요`),
+    totalRes ? h("span", { class: "bad-text" }, `남은 항목 ${totalRes}개`) : null));
+  if (runs.some((f) => !f.result)) list.append(h("div", { class: "card warn" }, ic("warn"), h("span", {}, "고친 내용이 있습니다. 다 고친 뒤 ‘다시 익명화하기’를 눌러야 결과에 반영됩니다.")));
   for (const f of runs) {
     const v = f.lastRun.verify, res = f.residual || [];
-    const outdated = !f.result;
-    const sec = h(
-      "section",
-      { class: "res-file" },
-      h(
-        "div",
-        { class: "res-head" },
-        h("span", { class: "res-fname" }, h("code", {}, f.lastRun.name), h("span", { class: "muted small" }, `원본: ${f.name}`)),
-        v.ok ? h("span", { class: "chip good" }, "통과") : h("span", { class: "chip bad" }, res.length ? `항목 ${res.length}개` : "경고"),
-        outdated ? h("span", { class: "chip warn" }, "수정됨 · 다시 실행 필요") : null,
-        h("span", { class: "spacer" }),
-        f.result?.bytes ? h("button", { class: "link", onclick: () => preview(f) }, "결과 보기") : null,
-        !v.ok && f.result ? h("label", { class: "small override" }, h("input", { type: "checkbox", checked: f.override, onchange: (e) => {
-          f.override = e.target.checked;
-          renderAll();
-          showResults(true);
-        } }), " 문제없음 확인(저장 허용)") : null
-      )
-    );
-    for (const p of v.problems.filter((p2) => !/^익명화되지 않은 항목/.test(p2))) sec.append(h("div", { class: "small bad-text" }, "· " + p));
-    if (res.length) sec.append(h("div", { class: "res-list" }, res.map((r) => residualRow(f, r, { inDialog: true }))));
-    else if (v.ok) sec.append(h("div", { class: "small muted" }, "지운 단어·이미지·문서 정보가 남아 있지 않습니다."));
-    body.append(sec);
+    const sec = h("section", { class: "card" + (v.ok ? "" : " bad") },
+      h("div", { class: "res-head" },
+        ic(v.ok ? "okc" : "warn"),
+        h("span", { class: "gname" }, h("b", {}, f.lastRun.name), h("span", { class: "muted small" }, f.split ? `${f.split.orig}의 ${f.split.idx}번째 학생` : f.name)),
+        h("span", { class: v.ok ? "good-text" : "bad-text" }, !f.result ? "다시 실행 필요" : v.ok ? "통과" : res.length ? `항목 ${res.length}개` : "확인 필요"),
+        f.result?.bytes ? h("button", { class: "pillb", onclick: () => preview(f) }, ic("eye"), "결과 보기") : null));
+    for (const p of v.problems.filter((p2) => !/^익명화되지 않은 항목/.test(p2))) sec.append(h("p", { class: "bad-text" }, p));
+    if (res.length) sec.append(h("div", { class: "res-list" }, res.map((r) => residualRow(f, r))));
+    if (!v.ok && f.result) sec.append(h("label", { class: "opt" }, h("input", { type: "checkbox", checked: f.override, onchange: (e) => {
+      f.override = e.target.checked;
+      renderAll();
+    } }), h("span", {}, "눈으로 확인했고 문제가 없으니 저장을 허용합니다")));
+    list.append(sec);
   }
-  if (!dlg.open) dlg.showModal();
 }
 function jumpTo(f, r) {
-  $("#resultDlg").close();
   state.current = f.id;
+  state.step = 2;
   renderAll();
   requestAnimationFrame(() => {
-    const page = document.querySelectorAll("#main .page")[r.page];
+    const page = document.querySelectorAll("#pagesCol .page")[r.page];
     if (!page) return;
     const mark = page.querySelector(`.resbox[data-no="${r.no}"]`);
     (mark || page).scrollIntoView({ behavior: "smooth", block: "center" });
@@ -840,17 +798,30 @@ function bind() {
     });
   }
   const same = (a, b) => a.length === b.length && a.every((v, i2) => v === b[i2]);
+  $("#toReview").addEventListener("click", () => goStep(2));
+  $("#helpBtn").addEventListener("click", () => $("#helpDlg").showModal());
+  $("#termForm").addEventListener("submit", () => addTerm($("#termInput").value));
+  $("#themeBtn").addEventListener("click", () => {
+    const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* 저장이 막힌 브라우저 */ }
+  });
+  // 글을 쓰다가 곧바로 단추를 누르면 기다림 화면이 그 누름을 가로채므로 조금 뒤에 다시 찾는다
+  const termsChanged = () => {
+    invalidate();
+    if (state.files.length) setTimeout(reanalyzeAll, 250);
+  };
   $("#terms").addEventListener("change", (e) => {
     const v = splitList(e.target.value);
     if (same(v, state.customTerms)) return;
     state.customTerms = v;
-    reanalyzeAll();
+    termsChanged();
   });
   $("#teachers").addEventListener("change", (e) => {
     const v = splitList(e.target.value);
     if (same(v, state.teachers)) return;
     state.teachers = v;
-    reanalyzeAll();
+    termsChanged();
   });
   $("#optKH").addEventListener("change", (e) => {
     state.includeKH = e.target.checked;
@@ -887,6 +858,9 @@ function bind() {
     }
   });
 }
+$("#appName").textContent = APP_CONF.name;
+$("#ver").textContent = `v${APP_CONF.version} · ${APP_CONF.date}`;
+$("#optWm").value = APP_CONF.watermark;
 bind();
 renderAll();
 $("#boot").remove();
