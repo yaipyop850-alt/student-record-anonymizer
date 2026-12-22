@@ -483,7 +483,7 @@ function makeEngine(mupdf, fontBytes2) {
       dedup.push(it);
     }
     for (const it of dedup) it.on = CAT[it.cat].on;
-    return { pages: pages.map((p) => ({ index: p.index, width: p.width, height: p.height })), items: dedup, info, warnings };
+    return { pages: pages.map((p) => ({ index: p.index, width: p.width, height: p.height })), items: dedup, info, warnings, unreadable: countUnreadable(pages) };
   }
   function parseGrades(pages, info) {
     let header = null, year = null;
@@ -659,7 +659,8 @@ function makeEngine(mupdf, fontBytes2) {
       } catch (e) {
       }
     }
-    const out = doc.saveToBuffer("garbage=deduplicate,compress,clean").asUint8Array().slice();
+    // clean 옵션은 글꼴 구성에 따라 쪽과 글꼴의 연결을 망가뜨려 글자가 깨지므로 넣지 않는다
+    const out = doc.saveToBuffer("garbage=deduplicate,compress").asUint8Array().slice();
     doc.destroy?.();
     return { bytes: out, missingGlyphs: [...missingGlyphs] };
   }
@@ -731,12 +732,18 @@ function makeEngine(mupdf, fontBytes2) {
     residual.forEach((r, i2) => r.no = i2 + 1);
     const problems = [];
     if (residual.length) problems.push(`익명화되지 않은 항목 ${residual.length}개`);
+    // 결과에서 글자를 읽지 못하면 남은 정보가 있어도 찾을 수 없으므로 통과시키지 않는다
+    const broken = countUnreadable(pages) - (analysis.unreadable || 0);
+    if (broken > 0) problems.push(`읽을 수 없게 된 글자가 ${broken}개 있어 남은 정보를 확인할 수 없음`);
     if (annots) problems.push(`주석 ${annots}개가 남아 있음`);
     if (meta.length) problems.push(`문서 정보가 남아 있음: ${meta.join(", ")}`);
     if (!flat.includes(settings.code) && settings.catOn.name && settings.catModes.name === "code") problems.push("식별코드가 결과 파일에 기록되지 않음");
     return { ok: problems.length === 0, problems, residual, text };
   }
   return { analyze, redact, verify, computeAverage, readPage, splitStudents, extractPages };
+}
+function countUnreadable(pages) {
+  return pages.reduce((n, p) => n + p.rows.reduce((k, r) => k + (r.text.match(/\ufffd/g) || []).length, 0), 0);
 }
 function tp(m, [x3, y]) {
   return [x3 * m[0] + y * m[2] + m[4], x3 * m[1] + y * m[3] + m[5]];

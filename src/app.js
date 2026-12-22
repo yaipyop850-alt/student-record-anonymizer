@@ -627,7 +627,7 @@ function renderResults() {
         goStep(2);
       } }, h("span", { class: "gname" }, "검토 이어서 하기"), ic("next")));
   } else {
-    const save = (key, no, name, desc, fn, off) => h("button", { class: "savebtn" + (off || state.saved[key] ? "" : " go"), disabled: off, onclick: () => {
+    const save = (key, no, name, desc, fn, off) => h("button", { class: "savebtn" + (blocked.length || state.saved[key] ? "" : " go"), disabled: off, onclick: () => {
       fn();
       state.saved[key] = true;
       renderResults();
@@ -806,17 +806,22 @@ function bind() {
     document.documentElement.dataset.theme = t;
     try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* 저장이 막힌 브라우저 */ }
   });
+  // 글을 쓰다가 곧바로 단추를 누르면 기다림 화면이 그 누름을 가로채므로 조금 뒤에 다시 찾는다
+  const termsChanged = () => {
+    invalidate();
+    if (state.files.length) setTimeout(reanalyzeAll, 250);
+  };
   $("#terms").addEventListener("change", (e) => {
     const v = splitList(e.target.value);
     if (same(v, state.customTerms)) return;
     state.customTerms = v;
-    reanalyzeAll();
+    termsChanged();
   });
   $("#teachers").addEventListener("change", (e) => {
     const v = splitList(e.target.value);
     if (same(v, state.teachers)) return;
     state.teachers = v;
-    reanalyzeAll();
+    termsChanged();
   });
   $("#optKH").addEventListener("change", (e) => {
     state.includeKH = e.target.checked;
