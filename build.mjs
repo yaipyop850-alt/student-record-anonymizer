@@ -8,7 +8,11 @@ const wasm = zlib.gzipSync(fs.readFileSync("node_modules/mupdf/dist/mupdf-wasm.w
 const b64 = (f) => fs.readFileSync("assets/" + f).toString("base64");
 const font = fs.readFileSync("assets/ko-subset.ttf").toString("base64");
 const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+// 사용 방법(src/guide.html)의 %%IMG:이름%%을 assets/guide/이름.webp 그림으로 바꿔 넣는다(오프라인에서도 보이도록 파일 안에 포함)
+const guide = fs.readFileSync("src/guide.html", "utf8")
+  .replace(/%%IMG:([\w-]+)%%/g, (_, n) => "data:image/webp;base64," + fs.readFileSync(`assets/guide/${n}.webp`).toString("base64"));
 const html = fs.readFileSync("src/template.html", "utf8")
+  .replace("%%GUIDE%%", () => guide)
   .replace("%%VERSION%%", pkg.version).replace("%%RELEASED%%", pkg.released)
   .replace("%%PRETENDARD_R%%", () => b64("Pretendard-Regular.subset.woff2")).replace("%%PRETENDARD_B%%", () => b64("Pretendard-Bold.subset.woff2"))
   .replace("%%FONT%%", () => font).replace("%%WASM%%", () => wasm).replace("%%APP%%", () => js);

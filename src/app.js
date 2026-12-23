@@ -799,7 +799,20 @@ function bind() {
   }
   const same = (a, b) => a.length === b.length && a.every((v, i2) => v === b[i2]);
   $("#toReview").addEventListener("click", () => goStep(2));
-  $("#helpBtn").addEventListener("click", () => $("#helpDlg").showModal());
+  $("#helpBtn").addEventListener("click", () => {
+    $("#helpDlg").showModal();
+    $("#helpBody").scrollTop = 0;
+  });
+  // 사용 방법의 목차: 누르면 그 장으로 옮겨 가고, 키보드 초점도 함께 옮긴다(주소창의 # 값은 바꾸지 않는다)
+  $("#helpBody").addEventListener("click", (e) => {
+    const a = e.target.closest("a[href^='#g-']");
+    if (!a) return;
+    e.preventDefault();
+    const t = document.getElementById(a.getAttribute("href").slice(1));
+    if (!t) return;
+    t.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" });
+    (t.querySelector("h3[tabindex]") || t).focus({ preventScroll: true });
+  });
   $("#termForm").addEventListener("submit", () => addTerm($("#termInput").value));
   $("#themeBtn").addEventListener("click", () => {
     const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";

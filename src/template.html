@@ -231,6 +231,37 @@ kbd{font:inherit;font-weight:700;background:var(--pill);border-radius:6px;paddin
   .runtile{min-height:170px}
 }
 @media (max-width:400px){h1{font-size:18px}header{gap:6px}}
+/* 사용 방법(목차와 화면 캡처가 있는 설명서) */
+#helpDlg{width:min(1120px,96vw)}
+#helpDlg .dlg-body{max-height:80vh;padding-top:0;scroll-behavior:auto}
+.guide{display:grid;grid-template-columns:230px minmax(0,1fr);gap:36px;align-items:start}
+.toc{position:sticky;top:0;padding:8px 0 16px;align-self:start}
+.toc h3{font-size:19px;margin:0 0 8px;min-height:44px;display:flex;align-items:center}
+.toc ol{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.toc a{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 12px;border-radius:12px;color:var(--fg);text-decoration:none;font-size:17px;line-height:1.3}
+.toc a:hover{background:var(--pill)}
+.toc a b{flex:none;width:24px;color:var(--muted);text-align:right}
+.gdoc section{margin:0 0 44px;padding-top:6px}
+.gdoc h3{font-size:24px;margin:8px 0 12px;outline:none}
+.gdoc h4{font-size:19px;margin:22px 0 6px}
+.gdoc p,.gdoc li{line-height:1.7}
+.gdoc p{margin:0 0 12px}
+.gdoc ul{padding-left:24px;margin:0 0 14px}
+.gdoc li{margin:6px 0}
+.gdoc code{font:inherit;font-weight:700;background:var(--pill);border-radius:6px;padding:1px 7px;word-break:break-all}
+.gdoc figure{margin:14px 0 20px}
+.gdoc figure img{display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--edge);background:#14161e}
+.gdoc figcaption{font-size:16px;color:var(--muted);margin-top:8px;line-height:1.7}
+.mkb{display:inline-grid;place-items:center;min-width:26px;height:26px;padding:0 4px;border-radius:50%;background:#ffd257;color:#14161e;font-size:16px;font-weight:700;line-height:1;vertical-align:1px}
+.note{background:var(--row);border:1px solid var(--edge);border-left:5px solid var(--line);border-radius:12px;padding:12px 16px;margin:14px 0}
+.note.warn{border-left-color:var(--bad)}
+.totoc{display:none;align-items:center;min-height:44px;color:var(--good);font-weight:700;text-decoration:none}
+.totoc:hover{text-decoration:underline}
+@media (max-width:860px){
+  .guide{grid-template-columns:minmax(0,1fr);gap:8px}
+  .toc{position:static}
+  .totoc{display:inline-flex}
+}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition:none!important}.spin{animation:s 2s linear infinite!important}}
 </style>
 </head>
@@ -320,19 +351,10 @@ kbd{font:inherit;font-weight:700;background:var(--pill);border-radius:6px;paddin
     </ol>
   </div>
 </dialog>
-<dialog id="helpDlg">
-  <div class="dlg-head"><h2>사용 방법</h2><button class="pillb" data-close>닫기</button></div>
-  <div class="dlg-body">
-    <ol class="how">
-      <li><b>준비.</b> 학교 약칭, 교내 행사, 대회, 동아리 이름처럼 학교를 짐작하게 하는 단어를 적고 학생부 PDF를 넣습니다. 반 전체가 한 파일에 들어 있어도 표지, 쪽번호, 꼬리말을 보고 학생별로 나눕니다.</li>
-      <li><b>검토.</b> 성명, 주민등록번호, 주소, 학교명, 사진 등을 찾아 색 상자로 표시합니다. 쪽마다 훑어보며 상자를 누르면 빼거나 다시 넣고, 빈 곳을 끌면 지울 곳을 직접 더합니다. ‘단어 등록’은 그 단어를 모든 파일에서 지웁니다.</li>
-      <li><b>저장될 정보 확인.</b> 학년, 평균 등급, 진로가 맞는지 보고 ‘검토 마치고 다음 학생’을 누릅니다. 이 정보는 결과 파일 이름과 엑셀에 들어갑니다.</li>
-      <li><b>재검사와 저장.</b> 개인정보를 지운 새 PDF를 만들고 다시 읽어 남은 정보가 있는지 검사합니다. 남은 항목은 번호를 눌러 그 자리로 가서 고치고, 다시 익명화합니다. 통과하면 PDF 묶음, 대응표, 분석용 목록을 저장합니다.</li>
-    </ol>
-    <p>‘모두 지우기’는 불러온 파일과 결과를 화면에서 비웁니다. 원본 PDF는 지워지지 않지만, 저장하지 않은 결과는 사라집니다.</p>
-    <p><b>자동 탐지는 완벽하지 않습니다.</b> 세특 본문 속 대회, 행사, 기관, 지명은 반드시 눈으로 확인해 주세요.</p>
-    <p class="muted small">이 파일은 인터넷 연결 없이 작동하며, 보안 정책으로 외부 접속 자체가 막혀 있습니다. 불러온 학생부는 이 브라우저 탭의 메모리에만 있고, 탭을 닫으면 사라집니다.</p>
-    <p class="muted small">PDF 처리에는 MuPDF(AGPL-3.0, Artifex Software)를, 대체 글자에는 Noto Sans CJK KR(SIL OFL)의 일부를, 화면 글꼴로는 Pretendard(SIL OFL)를 사용합니다. 이 앱의 코드는 파일 안에 읽을 수 있는 형태로 들어 있습니다.</p>
+<dialog id="helpDlg" aria-labelledby="helpH">
+  <div class="dlg-head"><h2 id="helpH">사용 방법</h2><button class="pillb" data-close>닫기</button></div>
+  <div class="dlg-body" id="helpBody">
+%%GUIDE%%
   </div>
 </dialog>
 <div id="busy" hidden><div><div class="spin"></div><div id="busyText"></div></div></div>
