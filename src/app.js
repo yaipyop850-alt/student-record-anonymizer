@@ -655,7 +655,11 @@ function renderResults() {
         h("span", { class: "gname" }, h("b", {}, f.lastRun.name), h("span", { class: "muted small" }, f.split ? `${f.split.orig}의 ${f.split.idx}번째 학생` : f.name)),
         h("span", { class: v.ok ? "good-text" : "bad-text" }, !f.result ? "다시 실행 필요" : v.ok ? "통과" : res.length ? `항목 ${res.length}개` : "확인 필요"),
         f.result?.bytes ? h("button", { class: "pillb", onclick: () => preview(f) }, ic("eye"), "결과 보기") : null));
-    for (const p of v.problems.filter((p2) => !/^익명화되지 않은 항목/.test(p2))) sec.append(h("p", { class: "bad-text" }, p));
+    if (v.noText?.length) sec.append(h("div", { class: "notext" }, ic("warn"), h("div", {},
+      h("b", {}, "글자가 없어 검사할 수 없음"),
+      h("p", {}, `${v.problems.find((p2) => /글자가 없어/.test(p2)).replace(/에는 글자가 없어.*/, "")}에서 글자를 찾지 못했습니다. 스캔한 그림 PDF일 수 있습니다. 글자가 없으면 개인정보가 남아 있어도 찾을 수 없으니 “통과”가 아닙니다.`),
+      f.result?.bytes ? h("p", {}, "‘결과 보기’로 그 쪽을 직접 확인하세요. 나이스에서 바로 출력한 PDF를 쓰면 이 경고는 나오지 않습니다.") : null)));
+    for (const p of v.problems.filter((p2) => !/^익명화되지 않은 항목/.test(p2) && !/글자가 없어 검사할 수 없음$/.test(p2))) sec.append(h("p", { class: "bad-text" }, p));
     if (res.length) sec.append(h("div", { class: "res-list" }, res.map((r) => residualRow(f, r))));
     if (!v.ok && f.result) sec.append(h("label", { class: "opt" }, h("input", { type: "checkbox", checked: f.override, onchange: (e) => {
       f.override = e.target.checked;
