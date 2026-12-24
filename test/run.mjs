@@ -33,4 +33,13 @@ for (const p of parts) {
 }
 ok(names.join(",") === "아무개,홍길동,김철수", "학생별 이름을 따로 인식: " + names.join(","));
 ok(eng.splitStudents(fs.readFileSync(`${OUT}/single.pdf`)).length === 1, "1명짜리 파일은 나누지 않음");
+console.log("scan (글자 없는 그림 PDF)");
+{
+  const { a, v } = run(fs.readFileSync(`${OUT}/scan.pdf`));
+  ok(!v.ok && v.noText.length === 3, `재검사가 통과하지 않음: ${v.problems.join(" / ")}`);
+  ok(a.noText.length === 3 && a.warnings.some((w) => /글자가 없습니다/.test(w)), "검토 단계에서 글자 없는 쪽을 알림");
+  const m = run(fs.readFileSync(`${OUT}/scanmix.pdf`));
+  ok(!m.v.ok && m.v.noText.join() === "1,2" && m.v.problems.some((p) => p === "2~3쪽에는 글자가 없어 검사할 수 없음"), `글자 있는 쪽과 섞이면 그 쪽만 지목: ${m.v.problems.join(" / ")}`);
+  ok(run(fs.readFileSync(`${OUT}/single.pdf`)).v.noText.length === 0, "글자 있는 PDF에는 경고가 없음");
+}
 console.log(fail ? `실패 ${fail}건` : "모두 통과"); process.exit(fail ? 1 : 0);

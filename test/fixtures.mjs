@@ -41,4 +41,17 @@ export function makeFixtures(samplePath, outDir) {
   };
   merge([sample, b2, b3], "multi3.pdf");
   merge([sample], "single.pdf");
+  // 스캔한 그림 PDF 흉내: 쪽을 그림으로만 바꿔 글자가 하나도 없게 함(앞 2쪽은 그림, 마지막 쪽 하나는 글자 쪽을 섞음)
+  {
+    const src = mupdf.Document.openDocument(sample, "application/pdf"); const out = new mupdf.PDFDocument();
+    for (let i = 0; i < Math.min(3, src.countPages()); i++) {
+      const pix = src.loadPage(i).toPixmap(mupdf.Matrix.scale(1.2, 1.2), mupdf.ColorSpace.DeviceRGB, false, true);
+      const ref = out.addImage(new mupdf.Image(pix)); const res = out.newDictionary(); const xo = out.newDictionary(); xo.put("Im0", ref); res.put("XObject", xo);
+      out.insertPage(-1, out.addPage([0, 0, 595, 842], 0, res, "q 595 0 0 842 0 0 cm /Im0 Do Q"));
+    }
+    fs.writeFileSync(`${outDir}/scan.pdf`, out.saveToBuffer("compress").asUint8Array());
+    const mix = new mupdf.PDFDocument(); const img = mupdf.Document.openDocument(out.saveToBuffer("compress").asUint8Array(), "application/pdf");
+    mix.graftPage(-1, src, 0); mix.graftPage(-1, img, 0); mix.graftPage(-1, img, 1); mix.graftPage(-1, src, 1);
+    fs.writeFileSync(`${outDir}/scanmix.pdf`, mix.saveToBuffer("garbage,compress").asUint8Array());
+  }
 }

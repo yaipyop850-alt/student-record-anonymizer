@@ -10,7 +10,7 @@
 /* ===== 설정 블록: 다른 학교·용도로 쓸 때는 여기만 고친다 ===== */
 const APP_CONF = {
   name: "학생부 익명화",                        // 화면에 보이는 앱 이름
-  version: "3.2.0", date: "2026-12-23",      // 버전 표기 (package.json에서 채움)
+  version: "3.2.1", date: "2026-12-24",      // 버전 표기 (package.json에서 채움)
   watermark: "익명화 자료 · 교내 활용 한정"      // 워터마크 기본 문구 (뒤에 식별코드가 붙음)
 };
 /* 밝은/어두운 화면: 처음에는 기기 설정을 따르고, 직접 고르면 이 기기에 기억한다 */
@@ -187,6 +187,8 @@ details.row b{display:block}details.row summary span span{color:var(--muted);fon
 .savebtn:disabled b{color:var(--muted)}
 .res-head{display:flex;align-items:center;gap:14px;min-height:44px}
 .res-head>.ic{width:28px;height:28px}.card:not(.bad) .res-head>.ic{color:var(--good)}.card.bad .res-head>.ic{color:var(--bad)}
+.notext{display:flex;gap:12px;align-items:flex-start;margin:12px 0;padding:14px 16px;border:2px solid var(--bad);border-radius:14px;background:var(--tile)}
+.notext>.ic{width:28px;height:28px;flex:none;color:var(--bad)}.notext b{display:block;font-size:20px;color:var(--bad)}.notext p{margin:6px 0 0}
 .res-head .gname b{display:block;word-break:break-all}.res-head .gname span{display:block}
 .res-head>.good-text,.res-head>.bad-text{font-weight:700;white-space:nowrap}
 
@@ -377,7 +379,7 @@ kbd{font:inherit;font-weight:700;background:var(--pill);border-radius:6px;paddin
       <p>작업은 세 단계입니다. <b>준비 → 검토 → 재검사와 저장</b>. 화면 위의 단계 단추를 눌러 앞뒤로 오갈 수 있습니다.</p>
       <h4>준비물</h4>
       <ul>
-        <li>나이스에서 출력한 학생부 PDF. <b>글자를 마우스로 고를 수 있는 PDF</b>여야 합니다. 종이를 스캔한 그림 PDF는 글자를 찾지 못해 그림만 지워지고 빈 쪽이 됩니다(8장 참고).</li>
+        <li>나이스에서 출력한 학생부 PDF. <b>글자를 마우스로 고를 수 있는 PDF</b>여야 합니다. 종이를 스캔한 그림 PDF는 글자를 찾지 못해 개인정보를 찾을 수 없고, 그림만 지워져 빈 쪽이 됩니다. 이때는 “글자가 없어 검사할 수 없음” 경고가 나옵니다(8장 참고).</li>
         <li>최신 크롬이나 엣지. 이 앱은 크롬 계열 브라우저에서 시험했습니다.</li>
       </ul>
       <div class="note warn"><b>자동 탐지는 완벽하지 않습니다.</b> 세특 본문 속 대회, 행사, 기관, 지명은 반드시 눈으로 확인해 주세요. 재검사를 통과해도 그것이 “개인정보가 하나도 없다”는 뜻은 아닙니다.</div>
@@ -535,7 +537,7 @@ kbd{font:inherit;font-weight:700;background:var(--pill);border-radius:6px;paddin
     <section id="g-help">
       <h3 tabindex="-1">8. 문제가 생겼을 때</h3>
       <h4>PDF가 빈 쪽으로 나옵니다</h4>
-      <p>종이를 스캔한 <b>그림 PDF</b>입니다. 글자가 없어 찾을 것이 없고, 그림은 지우기 대상이라 빈 쪽이 되며, 재검사도 “통과”로 나옵니다. 나이스에서 바로 출력한 PDF를 쓰세요.</p>
+      <p>종이를 스캔한 <b>그림 PDF</b>입니다. 글자가 없어 개인정보를 찾을 수 없고, 그림은 지우기 대상이라 빈 쪽이 됩니다. 글자가 없는 쪽이 있으면 검토 화면에 안내가 나오고, 재검사 결과에는 빨간 테두리로 <b>“글자가 없어 검사할 수 없음”</b>이 표시되며 “통과”가 되지 않습니다. 이 파일은 쓰지 말고 나이스에서 바로 출력한 PDF를 쓰세요.</p>
       <h4>학생이 잘못 나뉘었습니다</h4>
       <p>검토 화면 위쪽에 “몇 번째 학생, 몇~몇 쪽”이 적혀 있습니다. 경계가 틀렸다면 1단계 <b>출력 옵션</b>에서 학생별 나누기를 끄고, <b>모두 지우기</b> 후 파일을 다시 넣으세요. 옵션은 이후에 넣는 파일부터 적용됩니다.</p>
       <h4>같은 단어가 재검사에서 계속 남습니다</h4>
@@ -5462,7 +5464,9 @@ function makeEngine(mupdf, fontBytes2) {
       dedup.push(it);
     }
     for (const it of dedup) it.on = CAT[it.cat].on;
-    return { pages: pages.map((p) => ({ index: p.index, width: p.width, height: p.height })), items: dedup, info, warnings, unreadable: countUnreadable(pages) };
+    const noText = textlessPages(pages);
+    if (noText.length) warnings.push(`${pageList(noText, pages.length)}에는 글자가 없습니다. 스캔한 그림 PDF일 수 있고, 글자가 없으면 개인정보를 찾지 못하며 재검사도 할 수 없습니다. 나이스에서 바로 출력한 PDF를 쓰세요.`);
+    return { pages: pages.map((p) => ({ index: p.index, width: p.width, height: p.height })), items: dedup, info, warnings, unreadable: countUnreadable(pages), noText };
   }
   function parseGrades(pages, info) {
     let header = null, year = null;
@@ -5712,15 +5716,31 @@ function makeEngine(mupdf, fontBytes2) {
     if (residual.length) problems.push(`익명화되지 않은 항목 ${residual.length}개`);
     const broken = countUnreadable(pages) - (analysis.unreadable || 0);
     if (broken > 0) problems.push(`읽을 수 없게 된 글자가 ${broken}개 있어 남은 정보를 확인할 수 없음`);
+    const noText = analysis.noText || [];
+    if (noText.length) problems.push(`${pageList(noText, pages.length)}에는 글자가 없어 검사할 수 없음`);
     if (annots) problems.push(`주석 ${annots}개가 남아 있음`);
     if (meta.length) problems.push(`문서 정보가 남아 있음: ${meta.join(", ")}`);
     if (!flat.includes(settings.code) && settings.catOn.name && settings.catModes.name === "code") problems.push("식별코드가 결과 파일에 기록되지 않음");
-    return { ok: problems.length === 0, problems, residual, text };
+    return { ok: problems.length === 0, problems, residual, text, noText };
   }
   return { analyze, redact, verify, computeAverage, readPage, splitStudents, extractPages };
 }
 function countUnreadable(pages) {
   return pages.reduce((n, p) => n + p.rows.reduce((k, r) => k + (r.text.match(/\ufffd/g) || []).length, 0), 0);
+}
+function textlessPages(pages) {
+  return pages.filter((p) => p.rows.every((r) => !r.text.replace(/\s+/g, ""))).map((p) => p.index);
+}
+function pageList(idx, total) {
+  if (idx.length === total && total > 1) return `이 파일의 모든 쪽(${total}쪽)`;
+  const parts = [];
+  for (let i2 = 0; i2 < idx.length; ) {
+    let j = i2;
+    while (j + 1 < idx.length && idx[j + 1] === idx[j] + 1) j++;
+    parts.push(j > i2 ? `${idx[i2] + 1}~${idx[j] + 1}` : `${idx[i2] + 1}`);
+    i2 = j + 1;
+  }
+  return parts.join(", ") + "쪽";
 }
 function tp(m, [x3, y]) {
   return [x3 * m[0] + y * m[2] + m[4], x3 * m[1] + y * m[3] + m[5]];
@@ -6480,7 +6500,14 @@ function renderResults() {
         f.result?.bytes ? h("button", { class: "pillb", onclick: () => preview(f) }, ic("eye"), "결과 보기") : null
       )
     );
-    for (const p of v.problems.filter((p2) => !/^익명화되지 않은 항목/.test(p2))) sec.append(h("p", { class: "bad-text" }, p));
+    if (v.noText?.length) sec.append(h("div", { class: "notext" }, ic("warn"), h(
+      "div",
+      {},
+      h("b", {}, "글자가 없어 검사할 수 없음"),
+      h("p", {}, `${v.problems.find((p2) => /글자가 없어/.test(p2)).replace(/에는 글자가 없어.*/, "")}에서 글자를 찾지 못했습니다. 스캔한 그림 PDF일 수 있습니다. 글자가 없으면 개인정보가 남아 있어도 찾을 수 없으니 “통과”가 아닙니다.`),
+      f.result?.bytes ? h("p", {}, "‘결과 보기’로 그 쪽을 직접 확인하세요. 나이스에서 바로 출력한 PDF를 쓰면 이 경고는 나오지 않습니다.") : null
+    )));
+    for (const p of v.problems.filter((p2) => !/^익명화되지 않은 항목/.test(p2) && !/글자가 없어 검사할 수 없음$/.test(p2))) sec.append(h("p", { class: "bad-text" }, p));
     if (res.length) sec.append(h("div", { class: "res-list" }, res.map((r) => residualRow(f, r))));
     if (!v.ok && f.result) sec.append(h("label", { class: "opt" }, h("input", { type: "checkbox", checked: f.override, onchange: (e) => {
       f.override = e.target.checked;
