@@ -53,6 +53,8 @@ function randomCode(len = 5, used = /* @__PURE__ */ new Set()) {
   }
 }
 var esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// '주소 :' 라벨. 쌍점이 없는 양식은 칸에 '주소'만 있을 때만 라벨로 봄
+const ADDRESS_LABEL = /주\s*소\s*:|(?<=^|\t)\s*주\s*소\s*(?=\t|$)/dg;
 function makeEngine(mupdf, fontBytes2) {
   let uid = 0;
   function readPage(page) {
@@ -156,8 +158,12 @@ function makeEngine(mupdf, fontBytes2) {
     const V = vecs.filter((v) => v[2] - v[0] < 2.5 && v[3] - v[1] > 6 && v[1] <= cy && v[3] >= cy);
     const top = Math.max(...H.map((v) => (v[1] + v[3]) / 2).filter((y) => y < lab[1] + 1));
     const bot = Math.min(...H.map((v) => (v[1] + v[3]) / 2).filter((y) => y > lab[3] - 1));
-    const rgt = Math.min(...V.map((v) => (v[0] + v[2]) / 2).filter((x) => x > lab[2] + 20));
-    if (isFinite(top) && isFinite(bot) && bot - top < 80) return [lab[2] + 0.5, top, isFinite(rgt) ? rgt : pg.width, bot];
+    if (isFinite(top) && isFinite(bot) && bot - top < 80) {
+      // 라벨 칸이 넓으면 가장 가까운 세로선이 라벨 칸 자신의 오른쪽 선이므로, 글자가 들어 있는 칸이 나올 때까지 오른쪽으로 넓힘
+      const rights = V.map((v) => (v[0] + v[2]) / 2).filter((x) => x > lab[2] + 20).sort((p, q) => p - q);
+      const rgt = rights.find((x) => charsRight([lab[2] + 0.5, top, x, bot])) ?? pg.width;
+      return [lab[2] + 0.5, top, rgt, bot];
+    }
     // 선이 없는 PDF: 라벨 줄 기준 위·아래 한 줄 반까지, 다른 라벨이 나오기 전까지
     const lh = Math.max(lab[3] - lab[1], 8);
     let y0 = labRow.y0 - lh * 1.5, y1 = labRow.y1 + lh * 1.5;
@@ -269,7 +275,7 @@ function makeEngine(mupdf, fontBytes2) {
     matchAll(/\d{6}\s*-\s*[\d*]{7}/dg, (m, r, pg) => add("ssn", pg.index, r, m.index, m.index + m[0].length));
     matchAll(/성\s*별\s*:?\s*\t?\s*(남|여)(?![가-힣])/dg, (m, r, pg) => add("gender", pg.index, r, m.indices[1][0], m.indices[1][1]));
     // 주소: '주소 :' 라벨을 찾은 뒤, 라벨 오른쪽 '값 칸' 안의 글자를 줄 수와 상관없이 모두 지움
-    matchAll(/주\s*소\s*:/dg, (m, r, pg) => {
+    matchAll(ADDRESS_LABEL, (m, r, pg) => {
       const lab = spanRect(r, m.index, m.index + m[0].length);
       if (!lab) return;
       const region = addressRegion(pg, r, lab.rect);
@@ -317,19 +323,33 @@ function makeEngine(mupdf, fontBytes2) {
         return sr && sr.rect;
       };
       const cBan = colOf(/(?<=^|\t)반(?=\t|$)/), cNo = colOf(/번호/), cT = colOf(/담임\s*성명/);
+      // 머리글이 들어 있는 칸의 왼쪽·오른쪽 선. 값이 칸 안에서 왼쪽이나 가운데로 치우쳐도 찾을 수 있게 함
+      const cellOf = (col) => {
+        const cy = (col[1] + col[3]) / 2;
+        const xs = pg.vecs.filter((v) => v[2] - v[0] < 2.5 && v[3] - v[1] > 6 && v[1] <= cy && v[3] >= cy).map((v) => (v[0] + v[2]) / 2);
+        const L = Math.max(...xs.filter((x) => x <= col[0] + 1)), R = Math.min(...xs.filter((x) => x >= col[2] - 1));
+        return isFinite(L) && isFinite(R) && R - L < 260 ? [L, R] : null;
+      };
       const below = pg.rows.filter((x3) => x3.y0 > r.y1 && x3.y0 < r.y1 + 140 && /^\s*[1-6](\t|$)/.test(x3.text));
       for (const dr of below) {
         const pick = (col, pad) => {
           if (!col) return null;
-          const cx0 = col[0] - pad, cx1 = col[2] + pad;
-          let a = -1, b = -1;
-          dr.map.forEach((ch, i2) => {
-            if (ch && ch.c.trim() && (ch.x0 + ch.x1) / 2 >= cx0 && (ch.x0 + ch.x1) / 2 <= cx1) {
-              if (a < 0) a = i2;
-              b = i2 + 1;
-            }
-          });
-          return a < 0 ? null : [a, b];
+          const within = ([cx0, cx1]) => {
+            let a = -1, b = -1;
+            dr.map.forEach((ch, i2) => {
+              if (ch && ch.c.trim() && (ch.x0 + ch.x1) / 2 >= cx0 && (ch.x0 + ch.x1) / 2 <= cx1) {
+                if (a < 0) a = i2;
+                b = i2 + 1;
+              }
+            });
+            if (a < 0) return null;
+            // 경계에 걸린 이름이 '박다솜' → '다솜'처럼 잘리지 않게 같은 덩어리(탭 사이) 끝까지 넓힘
+            while (a > 0 && dr.text[a - 1] !== "\t") a--;
+            while (b < dr.text.length && dr.text[b] !== "\t") b++;
+            return [a, b];
+          };
+          const cell = cellOf(col);
+          return (cell && within(cell)) || within([col[0] - pad, col[2] + pad]);
         };
         const g = +dr.text.trim()[0];
         const pb = pick(cBan, 18), pn = pick(cNo, 18), pt = pick(cT, 40);
@@ -726,6 +746,23 @@ function makeEngine(mupdf, fontBytes2) {
         }
       }
     }
+    // 찾아낸 항목과 상관없이, 결과에 주소·주민등록번호 모양의 글이 남아 있는지 한 번 더 봄(처음부터 못 찾은 항목 대비)
+    const checkShape = (cat, re, why) => {
+      if (!settings.catOn[cat]) return;
+      for (const pg of pages) for (const r of pg.rows) for (const m of r.text.matchAll(re)) {
+        const [a, b] = m.indices[1] || m.indices[0];
+        const sr = spanRect(r, a, b);
+        if (!sr) continue;
+        // 교사가 일부러 남긴 같은 종류의 항목만 건너뜀(주소 안의 '○○아파트' 같은 의심 단어가 꺼져 있어도 주소는 알림)
+        if (analysis.items.some((it) => it.page === pg.index && it.cat === cat && !it.on && overlap(it.rect, sr.rect))) continue;
+        if (residual.some((x3) => x3.page === pg.index && x3.rect && overlap(x3.rect, sr.rect))) continue;
+        const match = r.text.slice(a, b);
+        residual.push({ kind: "text", term: match.replace(/\s+/g, ""), cat, why, page: pg.index, rect: sr.rect, before: r.text.slice(Math.max(0, a - 18), a).replace(/\t+/g, " "), match, after: r.text.slice(b, b + 18).replace(/\t+/g, " ") });
+      }
+    };
+    checkShape("ssn", /\d{6}\s*-\s*[\d*]{7}/dg, "주민등록번호 모양의 글");
+    checkShape("address", /(?<=^|\t)\s*주\s*소\s*(?::\s*\t?|\t)\s*([가-힣][^\t]*(?:\t[^\t]+)*)/dg, "주소 칸에 남은 글");
+    checkShape("address", /[가-힣]{2,7}(?:도|시)\s+(?:[가-힣]{1,5}(?:시|군|구)\s+){1,2}(?:[가-힣]{1,5}(?:읍|면)\s+)?[가-힣\d]{1,12}(?:로|길)\s*\d+(?:-\d+)?[^\t]*/dg, "주소 모양의 글");
     if (settings.catOn.image) {
       for (const pg of pages) for (const bb of pg.images) if (!keptOn(pg.index, bb))
         residual.push({ kind: "image", term: "이미지", cat: "image", why: CAT.image.label, page: pg.index, rect: bb, before: "", match: "이미지", after: "" });
